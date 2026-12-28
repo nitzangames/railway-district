@@ -1,4 +1,4 @@
-// How people move at different speeds. Immutable tuning data; motion.js does the moving. Angles in degrees, lengths in metres for a person 1.76 m tall, times in seconds.
+// How people move at different speeds. Immutable tuning data; motionLogic.js does the moving. Angles in degrees, lengths in metres for a person 1.76 m tall, times in seconds.
 // Each row is read off by speed and blended with its neighbours, so there is no switching between "a walk" and "a run".
 
 const SPEED = [ 0, .7, 1.4, 2.1, 3.0, 4.2, 5.6, 7.2, 9.0, 11.0, 14.0, 18.0, 22.0 ];
@@ -52,11 +52,12 @@ export function gaitAt( out, speed ) {
 
 }
 
-/** Leg paths through the air that are not part of a stride: share of air time and angle for thigh and knee. */
-export const AIR = Object.freeze( {
-	lead: { hipUp: 82, hipUpAt: .42, kneeUp: 100, kneeUpAt: .34, kneeMid: 62, kneeMidAt: .66, toesUp: 4 },
-	trail: { hipUp: 48, hipUpAt: .82, kneeUp: 92, kneeUpAt: .42, kneeMid: 84, kneeMidAt: .70, toesUp: - 14 }
-} );
+/** Leg paths through the air that are not part of a stride, by LEAD and TRAIL: share of air time and angle for thigh and knee. */
+export const AIR_PATH = Object.freeze( [
+	null,
+	{ hipUp: 82, hipUpAt: .42, kneeUp: 100, kneeUpAt: .34, kneeMid: 62, kneeMidAt: .66, toesUp: 4 },
+	{ hipUp: 48, hipUpAt: .82, kneeUp: 92, kneeUpAt: .42, kneeMid: 84, kneeMidAt: .70, toesUp: - 14 }
+] );
 
 /** Limits of the joints, for everything that moves. */
 export const LIMIT = Object.freeze( { hip: [ - 32, 128 ], spread: [ - 28, 52 ], hipTwist: [ - 45, 60 ], knee: [ 1, 152 ], ankle: [ - 58, 34 ], toe: [ - 20, 62 ], elbow: [ 3, 148 ], shoulder: [ - 82, 178 ] } );

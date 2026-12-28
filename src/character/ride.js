@@ -1,14 +1,16 @@
 // The runner on the station platform, for judging movement in the real scene: a fixed run with a camera going along. Not the game yet.
 import * as THREE from 'three/webgpu';
-import { Runner, R } from '../sim/runner.js';
-import { Person } from './person.js';
+import { LEGS } from '../sim/balance.js';
+import { allocateBodies } from '../sim/gameData.js';
+import { jump, placeBody, slide, updateBody } from '../sim/bodyLogic.js';
+import { coverPerson, createPerson, resetPerson, updatePerson } from './person.js';
 
-const START = [ 7.02, 9.5 ], DECK = 1.10;		// platform walkway, clear of the train and the canopy posts
+const ME = 0, START = [ 7.02, 9.5 ], DECK = 1.10;		// platform walkway, clear of the train and the canopy posts
 
 // What the runner does once past a point on the way (z), in order. Before that: stand, then walk off.
 const ROUTE = [
-	[ 6.6, ( r ) => { r.goal = 5.8; } ], [ - 12, ( r ) => { r.goal = 8.2; } ], [ - 21, ( r ) => { r.lane = START[ 0 ] - .35; } ], [ - 25, ( r ) => r.jump() ], [ - 32, ( r ) => { r.lane = START[ 0 ]; } ],
-	[ - 38, ( r ) => r.slide() ], [ - 49, ( r ) => { r.goal = 3.2; } ], [ - 55, ( r ) => { r.goal = 1.3; } ], [ - 58, ( r ) => { r.goal = 0; } ]
+	[ 6.6, ( r ) => { r.goal[ ME ] = 5.8; } ], [ - 12, ( r ) => { r.goal[ ME ] = 8.2; } ], [ - 21, ( r ) => { r.lane[ ME ] = START[ 0 ] - .35; } ], [ - 25, ( r ) => jump( r, ME, LEGS ) ], [ - 32, ( r ) => { r.lane[ ME ] = START[ 0 ]; } ],
+	[ - 38, ( r ) => slide( r, ME, LEGS ) ], [ - 49, ( r ) => { r.goal[ ME ] = 3.2; } ], [ - 55, ( r ) => { r.goal[ ME ] = 1.3; } ], [ - 58, ( r ) => { r.goal[ ME ] = 0; } ]
 ];
 
 // Camera places relative to the runner: position, point looked at, field of view at rest and how much a sprint adds, how tightly it follows.
@@ -21,16 +23,15 @@ export const SHOTS = {
 export function createRide( engine, loaded ) {
 
 	const { scene, camera, pipe, sun, M } = engine, ground = () => DECK;
-	const person = new Person( scene, loaded, M, { ground } );
+	const S = allocateBodies( 1 ), person = createPerson( scene, loaded, M, { ground } );
 	const at = new THREE.Vector3(), aim = new THREE.Vector3(), want = new THREE.Vector3();
-	let runner = null, next = 0, idle = 0, speed = 0, shot = 'chase', live = false, held = false;
+	let running = false, next = 0, idle = 0, speed = 0, shot = 'chase', live = false, held = false;
 
 	function begin() {
 
-		runner = new Runner( { ground } );
-		runner.s[ R.X ] = runner.lane = START[ 0 ];
-		runner.s[ R.Z ] = START[ 1 ];
-		person.reset();
+		placeBody( S, ME, START[ 0 ], DECK, START[ 1 ] );
+		resetPerson( person );
+		running = true;
 		next = idle = speed = 0;
 		held = true;
 
@@ -38,22 +39,21 @@ export function createRide( engine, loaded ) {
 
 	function step( dt ) {
 
-		const S = runner.s;
 		idle += dt;
-		if ( next === 0 && idle > 1 && runner.goal === 0 ) runner.goal = 1.5;
-		while ( next < ROUTE.length && S[ R.Z ] < ROUTE[ next ][ 0 ] ) { ROUTE[ next ++ ][ 1 ]( runner ); idle = 0; }
-		runner.update( dt );
-		person.update( dt, S );
+		if ( next === 0 && idle > 1 && S.goal[ ME ] === 0 ) S.goal[ ME ] = 1.5;
+		while ( next < ROUTE.length && S.z[ ME ] < ROUTE[ next ][ 0 ] ) { ROUTE[ next ++ ][ 1 ]( S ); idle = 0; }
+		updateBody( S, ME, LEGS, dt, ground );
+		updatePerson( person, dt, S, ME );
 		return next === ROUTE.length && idle > 4;
 
 	}
 
 	function follow( dt ) {
 
-		const S = runner.s, c = SHOTS[ shot ], k = held ? 1 : 1 - Math.exp( - dt * c.k );
-		speed += ( Math.min( 1, - S[ R.VZ ] / 9 ) - speed ) * ( held ? 1 : 1 - Math.exp( - dt * 2.2 ) );
+		const c = SHOTS[ shot ], k = held ? 1 : 1 - Math.exp( - dt * c.k );
+		speed += ( Math.min( 1, - S.vz[ ME ] / 9 ) - speed ) * ( held ? 1 : 1 - Math.exp( - dt * 2.2 ) );
 		// Height follows the ground and only part of a jump, so the horizon stays calm.
-		want.set( S[ R.X ], S[ R.GROUND ] + ( S[ R.Y ] - S[ R.GROUND ] ) * .35, S[ R.Z ] );
+		want.set( S.x[ ME ], S.ground[ ME ] + ( S.y[ ME ] - S.ground[ ME ] ) * .35, S.z[ ME ] );
 		if ( held ) at.copy( want );
 		at.x += ( want.x - at.x ) * k;
 		at.y += ( want.y - at.y ) * k;
@@ -71,7 +71,7 @@ export function createRide( engine, loaded ) {
 		person, SHOTS,
 		/** The camera goes along. */
 		get on() { return live; },
-		get runner() { return runner; },
+		get body() { return running ? S : null; },
 		start( name = 'chase', seconds = 0 ) {
 
 			shot = name in SHOTS ? name : 'chase';
@@ -94,14 +94,14 @@ export function createRide( engine, loaded ) {
 		},
 		/** Leave the camera to someone else; the runner carries on. */
 		release() { live = false; },
-		stop() { live = person.group.visible = false; runner = null; },
+		stop() { live = person.group.visible = false; running = false; },
 		/** Before every frame. */
 		update( dt ) {
 
-			if ( ! runner ) return;
+			if ( ! running ) return;
 			if ( step( dt ) ) { begin(); if ( live ) { follow( 0 ); pipe.cut(); } }
 			if ( live ) follow( dt );
-			person.cover( pipe, camera, sun.position );
+			coverPerson( person, pipe, camera, sun.position );
 
 		}
 	};

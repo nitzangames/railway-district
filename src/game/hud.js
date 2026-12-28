@@ -1,5 +1,5 @@
-// What is written over the picture. Plain page elements; text is only touched when it changes.
-import { POWERS } from '../sim/balance.js';
+// Board: what is written over the picture. Plain page elements; text is only touched when it changes.
+import { POWERS, POWER_TIME } from '../sim/balance.js';
 
 const make = ( cls, html = '' ) => { const e = document.createElement( 'div' ); e.className = cls; e.innerHTML = html; return e; };
 /** Small pictures of the power-ups, in the colours of the things themselves, in a field of 100 by 100. */
@@ -17,8 +17,9 @@ export function createHud() {
 	const root = make( 'hud' ), top = make( 'top', '<div class="score"><b></b><span class="times"></span></div><div class="coins"><i></i><b></b></div>' ), powers = make( 'powers', POWERS.map( ( p ) => `<div><svg viewBox="0 0 100 100"><circle class="back" cx="50" cy="50" r="44"/>${ICONS[ p.name ]}<circle class="left" cx="50" cy="50" r="44" pathLength="1"/></svg><span>${p.label}</span></div>` ).join( '' ) ), note = make( 'note' ), panel = make( 'panel' ), board = make( 'board' );
 	root.append( top, powers, note, panel, board );
 	document.body.append( root );
-	const score = top.querySelector( '.score b' ), times = top.querySelector( '.times' ), coins = top.querySelector( '.coins b' ), purse = top.querySelector( '.coins' ), bars = [ ...powers.children ].map( ( e ) => [ e, e.querySelector( '.left' ) ] );
-	const last = new Map(), set = ( el, t ) => { if ( last.get( el ) === t ) return false; last.set( el, t ); el.textContent = t; return true; };
+	const score = top.querySelector( '.score b' ), times = top.querySelector( '.times' ), coins = top.querySelector( '.coins b' ), purse = top.querySelector( '.coins' ), dials = [ ...powers.children ], rings = dials.map( ( e ) => e.querySelector( '.left' ) );
+	/** What is written there now. */
+	const was = { points: - 1, got: - 1, worth: 0, gone: new Int16Array( POWERS.length ).fill( - 1 ) };
 	let mode = '', timer = 0;
 	const hud = {
 		root,
@@ -34,7 +35,7 @@ export function createHud() {
 
 		},
 		/**
-		 * The leaderboard beside the title and the end of a run. b: null takes it away, a string is a message, else what board.js hands over.
+		 * The leaderboard beside the title and the end of a run. b: null takes it away, a string is a message, else what leaderboard.js hands over.
 		 * Names come from other people, so they are only ever written as text.
 		 */
 		board( b ) {
@@ -58,25 +59,30 @@ export function createHud() {
 			if ( b.mine ) line( `Your best run is number ${b.mine.rank.toLocaleString( 'en' )} of ${b.total.toLocaleString( 'en' )}.` );
 
 		},
+		/** Text is only made of a number when it is another one than last time. */
 		numbers( points, got, worth ) {
 
-			set( score, points.toLocaleString( 'en' ) );
-			set( times, worth > 1 ? '×' + worth : '' );
-			if ( set( coins, got.toLocaleString( 'en' ) ) && got ) { purse.classList.remove( 'on' ); void purse.offsetWidth; purse.classList.add( 'on' ); }
+			if ( points !== was.points ) score.textContent = ( was.points = points ).toLocaleString( 'en' );
+			if ( worth !== was.worth ) { was.worth = worth; times.textContent = worth > 1 ? '×' + worth : ''; }
+			if ( got === was.got ) return;
+			coins.textContent = ( was.got = got ).toLocaleString( 'en' );
+			if ( got ) { purse.classList.remove( 'on' ); void purse.offsetWidth; purse.classList.add( 'on' ); }
 
 		},
 		/** left: seconds of each power-up. */
 		powers( left ) {
 
-			bars.forEach( ( [ e, bar ], i ) => {
+			for ( let i = 0; i < dials.length; i ++ ) {
 
-				const on = left[ i ] > 0;
-				if ( last.get( e ) !== on ) last.set( e, on ), e.classList.toggle( 'on', on );
-				const last_ = on && left[ i ] < WARN;
-				if ( last.get( bar ) !== last_ ) last.set( bar, last_ ), e.classList.toggle( 'last', last_ );
-				if ( on ) bar.style.strokeDashoffset = ( 1 - left[ i ] / POWERS[ i ].time ).toFixed( 3 );
+				// How far round the ring has run, in thousandths; -1: not there.
+				const on = left[ i ] > 0, gone = on ? Math.round( 1000 * ( 1 - left[ i ] / POWER_TIME[ i ] ) ) : - 1, late = on && left[ i ] < WARN;
+				if ( gone === was.gone[ i ] ) continue;
+				was.gone[ i ] = gone;
+				dials[ i ].classList.toggle( 'on', on );
+				dials[ i ].classList.toggle( 'last', late );
+				if ( on ) rings[ i ].style.strokeDashoffset = gone / 1000;
 
-			} );
+			}
 
 		},
 		/** tone: '', 'shout' for what somebody calls out, 'danger' for warnings; both stay a little longer. */

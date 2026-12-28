@@ -25,7 +25,7 @@ try {
 		sheet.width = o.w * o.n; sheet.height = o.h * o.scenes.length;
 		sheet.style.cssText = 'position:fixed;inset:0;z-index:99';
 		document.body.append( sheet );
-		const c = sheet.getContext( '2d' ), rest = () => new Promise( r => requestAnimationFrame( r ) ), { game } = app;
+		const c = sheet.getContext( '2d' ), rest = () => new Promise( r => requestAnimationFrame( r ) ), { gd } = app;
 		for ( let row = 0; row < o.scenes.length; row ++ ) {
 
 			const [ what, metres, from, to ] = o.scenes[ row ];
@@ -33,17 +33,17 @@ try {
 			if ( metres > 0 ) app.setCamera( `run:${metres},${o.seed}` );
 			else app.go();
 			// A stumble needs an obstacle; here it just happens.
-			const trip = () => { game.trip(); };
+			const trip = () => { app.trip(); };
 			const script = { stumble: [ [ 0, trip ] ], away: [ [ 0, trip ] ], caught: [ [ 0, trip ], [ .9, trip ] ]}[ what ] ?? [];
 			// Nobody at the controls: sooner or later they run into something.
-			if ( what === 'crash' ) { app.play( null ); for ( let i = 0; i < 1800 && game.state === 1; i ++ ) app.step( 1 / 60 ); }
+			if ( what === 'crash' ) { app.play( null ); for ( let i = 0; i < 1800 && gd.state === 1; i ++ ) app.step( 1 / 60 ); }
 			let next = 0, k = 0;
 			for ( let f = 0; k < o.n; f ++ ) {
 
 				const t = f / 60;
 				while ( next < script.length && t >= script[ next ][ 0 ] ) script[ next ++ ][ 1 ]();
 				app.frame( 1 / 60 );
-				if ( t >= from + ( to - from ) * k / Math.max( o.n - 1, 1 ) - 1e-6 ) { c.drawImage( app.renderer.domElement, 0, 0, o.w, o.h, k * o.w, row * o.h, o.w, o.h ); log.push( `${what} ${t.toFixed( 2 )}s gap ${game.watchman.gap.toFixed( 2 )} mode ${game.watchman.mode} act ${game.view[ app.R?.ACT ?? 8 ]} state ${game.state}` ); k ++; }
+				if ( t >= from + ( to - from ) * k / Math.max( o.n - 1, 1 ) - 1e-6 ) { c.drawImage( app.renderer.domElement, 0, 0, o.w, o.h, k * o.w, row * o.h, o.w, o.h ); log.push( `${what} ${t.toFixed( 2 )}s gap ${gd.chaseGap.toFixed( 2 )} mode ${gd.chaseMode} act ${gd.view.act[ 0 ]} state ${gd.state}` ); k ++; }
 				await rest();
 
 			}

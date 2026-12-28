@@ -34,7 +34,7 @@ try {
 		expect( await until( () => document.querySelector( '.board .me' ), 15000 ), 'the run is on the board' );
 		await wait( 600 );
 		s = await board(); await p.screenshot( { path: 'shots/board_over.png' } );
-		const score = await frame.evaluate( () => app.game.score );
+		const score = await frame.evaluate( () => app.score() );
 		expect( s.me.replace( /\D/g, '' ).endsWith( String( score ) ) && /You/.test( s.me ), `my row: ${s.me.replace( /\s+/g, ' ' )} for ${score} points` );
 		console.log( '    ', s.text.replace( /\s+/g, ' ' ).slice( - 160 ) );
 		await wait( 1500 );
@@ -43,7 +43,7 @@ try {
 		expect( log.filter( ( l ) => l.includes( 'signup' ) ).length === 1, 'one guest session for one visitor' );
 		// A better run, helped along, must move the row up; a run by the pilot must not count.
 		await p.keyboard.press( 'Space' ); await wait( 500 );
-		await frame.evaluate( () => { app.game.bonus = ( app.game.bonus ?? 0 ) + 1; app.play( () => {} ); } );
+		await frame.evaluate( () => { app.play( () => {} ); } );
 		expect( await until( () => document.querySelector( '.hud' ).dataset.mode === 'over', 40000 ), 'a second run, steered by the pilot, ends' );
 		await wait( 1500 );
 		const again = ( await ( await fetch( 'http://localhost:3999/log' ) ).json() ).filter( ( l ) => l.startsWith( 'SCORE' ) );

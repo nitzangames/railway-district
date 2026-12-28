@@ -56,12 +56,12 @@ try {
 	await p.screenshot( { path: `shots/${tag}_title.png` } );
 	await p.mouse.click( 1000, 500 );
 	await wait( 900 );
-	const at = () => f.evaluate( () => ( { mode: document.querySelector( '.hud' ).dataset.mode, metres: Math.round( app.game.distance ), picture: app.renderer.domElement.width + 'x' + app.renderer.domElement.height } ) );
+	const at = () => f.evaluate( () => ( { mode: document.querySelector( '.hud' ).dataset.mode, metres: Math.round( app.distance() ), picture: app.renderer.domElement.width + 'x' + app.renderer.domElement.height } ) );
 	console.log( 'after a click', JSON.stringify( await at() ) );
-	const x = await f.evaluate( () => app.game.view[ 0 ] );
+	const x = await f.evaluate( () => app.gd.view.x[ 0 ] );
 	await p.keyboard.press( 'ArrowLeft' );
 	await wait( 500 );
-	console.log( 'left arrow works:', await f.evaluate( ( x ) => app.game.view[ 0 ] !== x, x ) );
+	console.log( 'left arrow works:', await f.evaluate( ( x ) => app.gd.view.x[ 0 ] !== x, x ) );
 	const ms = await f.evaluate( () => new Promise( ( r ) => {
 
 		const first = performance.now();

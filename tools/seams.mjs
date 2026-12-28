@@ -81,7 +81,7 @@ await Promise.all( [
 				const eye = ( app.setCamera( `at:${s - .01},0,${y},0,2,62` ), app.camera.position.z );
 				await app.frames( 60 );
 				const a = await still(), b = await still();
-				app.line.update( - s - .01, eye );
+				app.moveLine( - s - .01, eye );
 				const c = await still();
 				return { quiet: compare( a, b ), seam: compare( b, c ) };
 
@@ -101,17 +101,17 @@ await Promise.all( [
 			app.setCamera( `run:1700,${seed}` );
 			const { REBASE } = await import( '/src/world/line.js' ), due = ( Math.ceil( ( REBASE + 144 ) / 72 ) ) * 72;
 			let guard = 0;
-			while ( app.line.shift === 0 && - app.game.view[ 2 ] < due - 6 && guard ++ < 4000 ) app.step( 1 / 60 );
+			while ( app.line.shift === 0 && - app.gd.view.z[ 0 ] < due - 6 && guard ++ < 4000 ) app.step( 1 / 60 );
 			await app.frames( 10 );
 			const o = [];
 			let last = await grab(), shift = app.line.shift;
 			for ( let i = 0; i < 90 && ! ( o.length > 12 && o.at( - 11 ).jump ); i ++ ) {
 
-				app.game.power?.fill?.( 0 );
+				app.gd.power.fill( 0 );
 				const l = await grab();
 				let s = 0;
 				for ( let k = 0; k < l.length; k += 3 ) s += Math.abs( l[ k ] - last[ k ] );
-				o.push( { d: s / l.length * 3, jump: app.line.shift !== shift, m: app.game.distance, state: app.game.state } );
+				o.push( { d: s / l.length * 3, jump: app.line.shift !== shift, m: app.distance(), state: app.gd.state } );
 				last = l;
 				shift = app.line.shift;
 

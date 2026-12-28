@@ -1,9 +1,8 @@
 // Runs in the game's page: takes a shot of shots.js, brings the game to that moment and moves a film camera through it, frame by frame.
-import { R } from '../../src/sim/runner.js';
-import { Line } from '../../src/world/line.js';
-import { EVENT } from '../../src/sim/game.js';
-import { PASS, THINGS } from '../../src/sim/balance.js';
-import { MAX } from '../../src/sim/course.js';
+import { EVENT, MODE } from '../../src/sim/gameData.js';
+import { MAX, PASS, RUNNER, THINGS, WATCHMAN } from '../../src/sim/balance.js';
+import { topOf } from '../../src/sim/courseLogic.js';
+import { clearThings } from '../../src/game/things.js';
 
 const NAMES = Object.fromEntries( Object.entries( EVENT ).map( ( [ k, v ] ) => [ v, k.toLowerCase() ] ) );
 // Always the list as it is now: the server does not watch this folder.
@@ -17,10 +16,11 @@ export const frames = ( shot ) => Math.round( shot.beats * BEAT * FPS );
 /** Prepares a shot. Gives back next(), which draws the next frame of it, and paint( context, w, h ) for what is written over the picture. */
 export function stage( app, shot ) {
 
-	const { game, line, cam, camera, pipe, world, person } = app, N = frames( shot ), c = { t: 0, u: 0, k: 0, time: 0, dt: 0, game, app, sx: 0, sy: 0, x: 0, y: 0, z: 0, wx: 0, wy: 0, wz: 0 };
+	const { gd, board, line, camera, pipe, world, person } = app, N = frames( shot ), c = { t: 0, u: 0, k: 0, time: 0, dt: 0, gd, app, sx: 0, sy: 0, x: 0, y: 0, z: 0, wx: 0, wy: 0, wz: 0 };
 	let fresh = true, rolling = false;
 	world.trim = 0;
-	delete cam.update; delete line.update;
+	board.look = null;
+	board.back = 0;
 	const look = () => {
 
 		const q = shot.cam( c );
@@ -42,7 +42,7 @@ export function stage( app, shot ) {
 		app.setCamera( `at:${shot.place}` );
 		app.person.group.visible = false;
 		for ( const p of app.coins.all ) p.mesh.visible = false;
-		app.things.clear();
+		clearThings( app.things );
 		c.z = line.shift - shot.place;
 
 	} else {
@@ -51,11 +51,12 @@ export function stage( app, shot ) {
 		// A coin right in front of a face says nothing about either.
 		for ( const p of app.coins.all ) p.hidden = !! shot.plain;
 		app.setCamera( `run:0,${shot.seed}` );
-		game.course.behind = 60 + ( shot.back ?? 0 );
-		if ( shot.back ) line.update = ( z, cz ) => Line.prototype.update.call( line, Math.min( 0, z + shot.back ), cz );
-		cam.update = ( dt, game, v, shift ) => {
+		gd.behind = 60 + ( shot.back ?? 0 );
+		board.back = shot.back ?? 0;
+		board.look = ( dt ) => {
 
-			Object.assign( c, { x: v[ R.X ], y: v[ R.Y ], z: v[ R.Z ] + shift, ground: v[ R.GROUND ], act: v[ R.ACT ], speed: - v[ R.VZ ], wx: game.watchman.view[ R.X ], wy: game.watchman.view[ R.Y ], wz: game.watchman.view[ R.Z ] + shift, dt } );
+			const v = gd.view, { shift } = line;
+			Object.assign( c, { x: v.x[ RUNNER ], y: v.y[ RUNNER ], z: v.z[ RUNNER ] + shift, ground: v.ground[ RUNNER ], act: v.act[ RUNNER ], speed: - v.vz[ RUNNER ], wx: v.x[ WATCHMAN ], wy: v.y[ WATCHMAN ], wz: v.z[ WATCHMAN ] + shift, dt } );
 			if ( fresh ) { c.sx = c.x; c.sy = c.y; fresh = false; }
 			if ( ! rolling ) c.z0 = c.z;
 			c.sx = ease( c.sx, c.x, shot.followX ?? 6, dt );
@@ -70,7 +71,7 @@ export function stage( app, shot ) {
 	}
 	let f = 0, done = 0;
 	const cues = ( shot.cues ?? [] ).slice(), sounds = [], inside = [], live = shot.place === undefined;
-	let heard = game.head;
+	let heard = gd.eventHead;
 	const draw = ( dt ) => { if ( shot.place !== undefined ) look(); app.frame( dt ); };
 	pipe.cut();
 	// The picture is built up from several frames: let it settle while time stands still.
@@ -90,26 +91,25 @@ export function stage( app, shot ) {
 
 				const pan = ( x, z ) => { const e = camera.matrixWorld.elements, dx = x - e[ 12 ], dz = z - e[ 14 ], l = Math.hypot( dx, dz ) || 1; return Math.round( 100 * ( dx * e[ 0 ] + dz * e[ 2 ] ) / l ) / 100; };
 				const near = ( x, y, z ) => Math.hypot( x - camera.position.x, y - camera.position.y, z - camera.position.z );
-				if ( person.motion.events.contact >= 0 ) sounds.push( [ f, c.y > 3 ? 'step roof' : 'step', near( c.x, c.y, c.z ), pan( c.x, c.z ) ] );
-				if ( app.chaser.person.group.visible && game.watchman.on && app.chaser.person.motion.events.contact >= 0 ) sounds.push( [ f, 'step boot', near( c.wx, c.wy, c.wz ), pan( c.wx, c.wz ) ] );
-				for ( ; heard < game.head; heard ++ ) { const i = heard % 64 * 4; if ( ! shot.plain || game.events[ i ] !== EVENT.COIN ) sounds.push( [ f, NAMES[ game.events[ i ] ], near( c.x, c.y, c.z ), pan( c.x, c.z ), game.events[ i + 1 ] ] ); }
+				if ( person.motion.contact >= 0 ) sounds.push( [ f, c.y > 3 ? 'step roof' : 'step', near( c.x, c.y, c.z ), pan( c.x, c.z ) ] );
+				if ( app.chaser.person.group.visible && gd.chaseMode !== MODE.AWAY && app.chaser.person.motion.contact >= 0 ) sounds.push( [ f, 'step boot', near( c.wx, c.wy, c.wz ), pan( c.wx, c.wz ) ] );
+				for ( ; heard < gd.eventHead; heard ++ ) { const i = heard % MAX.events; if ( ! shot.plain || gd.eventKind[ i ] !== EVENT.COIN ) sounds.push( [ f, NAMES[ gd.eventKind[ i ] ], near( c.x, c.y, c.z ), pan( c.x, c.z ), gd.eventValue[ i ] ] ); }
 				// A camera must not fly through anything either.
-				for ( let i = 0; i < MAX; i ++ ) {
+				for ( let i = 0; i < MAX.things; i ++ ) {
 
-					const K = game.course, T = THINGS[ K.kind[ i ] ], q = camera.position;
-					if ( ! T || T.act === PASS.TAKE || Math.abs( q.x - K.x[ i ] ) > T.w + .12 || Math.abs( q.z - line.shift - K.z[ i ] ) > T.d + .12 ) continue;
-					const y = q.y - K.y[ i ];
-					if ( y > T.y0 - .12 && y < ( T.ramp ? K.top( i, q.z - line.shift ) - K.y[ i ] : T.y1 ) + .15 ) inside.push( `${T.name} at ${( f / FPS ).toFixed( 2 )} s` );
+					const T = THINGS[ gd.thingKind[ i ] ], q = camera.position;
+					if ( ! T || T.act === PASS.TAKE || Math.abs( q.x - gd.thingX[ i ] ) > T.w + .12 || Math.abs( q.z - line.shift - gd.thingZ[ i ] ) > T.d + .12 ) continue;
+					const y = q.y - gd.thingY[ i ];
+					if ( y > T.y0 - .12 && y < ( T.ramp ? topOf( gd, i, q.z - line.shift ) - gd.thingY[ i ] : T.y1 ) + .15 ) inside.push( `${T.name} at ${( f / FPS ).toFixed( 2 )} s` );
 
 				}
 				// The nearest vehicle on the move, and how fast it comes closer.
 				let best = null;
-				const C = game.course;
-				for ( let i = 0; i < MAX; i ++ ) {
+				for ( let i = 0; i < MAX.things; i ++ ) {
 
-					if ( C.kind[ i ] < 0 || ! THINGS[ C.kind[ i ] ].train || - c.z + line.shift <= C.wake[ i ] ) continue;
-					const T = THINGS[ C.kind[ i ] ], dz = Math.max( 0, Math.abs( C.z[ i ] + line.shift - camera.position.z ) - T.d ), dx = Math.max( .5, Math.abs( C.x[ i ] - camera.position.x ) - T.w ), d = Math.hypot( dz, dx, camera.position.y > 5 ? camera.position.y - 4 : 0 );
-					if ( ! best || d < best[ 0 ] ) best = [ d, pan( C.x[ i ], Math.max( C.z[ i ] - T.d, Math.min( C.z[ i ] + T.d, camera.position.z - line.shift ) ) + line.shift ) ];
+					if ( gd.thingKind[ i ] < 0 || ! THINGS[ gd.thingKind[ i ] ].train || - c.z + line.shift <= gd.thingWake[ i ] ) continue;
+					const T = THINGS[ gd.thingKind[ i ] ], dz = Math.max( 0, Math.abs( gd.thingZ[ i ] + line.shift - camera.position.z ) - T.d ), dx = Math.max( .5, Math.abs( gd.thingX[ i ] - camera.position.x ) - T.w ), d = Math.hypot( dz, dx, camera.position.y > 5 ? camera.position.y - 4 : 0 );
+					if ( ! best || d < best[ 0 ] ) best = [ d, pan( gd.thingX[ i ], Math.max( gd.thingZ[ i ] - T.d, Math.min( gd.thingZ[ i ] + T.d, camera.position.z - line.shift ) ) + line.shift ) ];
 
 				}
 				if ( best && best[ 0 ] < 90 ) sounds.push( [ f, 'train', Math.round( best[ 0 ] * 100 ) / 100, best[ 1 ] ] );

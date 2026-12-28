@@ -40,7 +40,7 @@ try {
 			for ( let f = 0; k < o.n; f ++ ) {
 
 				const t = f / 60;
-				while ( next < script.length && t >= script[ next ][ 0 ] ) script[ next ++ ][ 1 ]( app.runner );
+				while ( next < script.length && t >= script[ next ][ 0 ] ) script[ next ++ ][ 1 ]( app );
 				app.advance( 1 / 60 );
 				// Only the last half second before the first picture needs drawing.
 				if ( t < o.from - .5 ) continue;

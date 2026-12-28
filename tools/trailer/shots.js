@@ -4,7 +4,7 @@ export const BEAT = .5;			// 120 a minute
 const mix = ( a, b, t ) => a + ( b - a ) * t, soft = ( t ) => t * t * ( 3 - 2 * t );
 
 /** A stumble a little while ago, so that the watchman is at the runner's heels. */
-const chased = ( steps ) => ( app ) => { app.game.trip(); for ( let i = 0; i < steps; i ++ ) app.step( 1 / 60 ); };
+const chased = ( steps ) => ( app ) => { app.trip(); for ( let i = 0; i < steps; i ++ ) app.step( 1 / 60 ); };
 const slow = ( from, to ) => ( t ) => t < from ? 1 : to;
 
 export const SHOTS = [
@@ -34,7 +34,7 @@ export const SHOTS = [
 	{ id: 'train', beats: 4, seed: 6, at: 340, cam: ( c ) => ( { p: [ - 2.35, .42, c.z0 - 21 ], a: [ - 3.2, 1.35, c.z0 - 40 ], fov: 50 } ) },
 	// ------------------------------------------------------------------ caught: 96 to 104
 	{ id: 'reach', beats: 4, seed: 9, at: 300, followX: 16, setup: chased( 80 ), cam: ( c ) => ( { p: [ c.sx - 1.9, 1.5 + c.sy, c.z + .1 ], a: [ c.sx + .1, 1.35 + c.sy, c.z + .75 ], fov: 46, bokeh: 2, range: 2 } ) },
-	{ id: 'grab', beats: 4, seed: 9, at: 268, back: 216, plain: true, setup: chased( 72 ), cues: [ [ .15, ( app ) => app.game.trip() ] ], speed: .62, cam: ( c ) => ( { p: [ c.sx - 1.9, 1.45 + c.sy, c.z - 1.7 ], a: [ c.sx + .1, 1.3 + c.sy, c.z + .3 ], fov: 42, bokeh: 1.6, range: 3 } ) },
+	{ id: 'grab', beats: 4, seed: 9, at: 268, back: 216, plain: true, setup: chased( 72 ), cues: [ [ .15, ( app ) => app.trip() ] ], speed: .62, cam: ( c ) => ( { p: [ c.sx - 1.9, 1.45 + c.sy, c.z - 1.7 ], a: [ c.sx + .1, 1.3 + c.sy, c.z + .3 ], fov: 42, bokeh: 1.6, range: 3 } ) },
 	// ------------------------------------------------------------------ title: 104 to 116
 	{ id: 'title', beats: 12, place: 60, seed: 9, fadeIn: 1.0, fadeOut: 1.4, dim: .38, big: 'Railway District', small: 'Play it free in your browser', url: 'nitzan.games', cam: ( c ) => ( { p: [ 1.5, 7.5 + .5 * c.t, c.z + 10 - .8 * c.t ], a: [ 0, 5.2, c.z - 40 ], fov: 40 } ) }
 ];

@@ -1,9 +1,10 @@
 // The endless line, cut into 72 m stretches. Every module of the railway repeats evenly in that length, so any stretch joins any other;
-// which may follow which is decided in sim/route.js. Pure data: the game places these, and the light bake reads the same lists.
+// which may follow which is decided in sim/routeLogic.js. Pure data: the game places these, and the light bake reads the same lists.
 // Local coordinates: z from 0 (near end) to -72 (far end), x as in the game.
 import { PITCH, rand } from './layout.js';
+import { STRETCH as LENGTH, STRETCHES } from '../sim/balance.js';
 
-export const LENGTH = 72;
+export { LENGTH };
 const H90 = Math.PI / 2, YARD = - .30, PLAT = 1.10, RAIL = .184, EDGE = 5.86, TOP = 5.4, CUT = 11.3;
 export const DECK = PLAT, PLATFORM_EDGE = EDGE, RAIL_TOP = RAIL;
 
@@ -288,7 +289,8 @@ export const SEGMENTS = {
 
 	} }
 };
-export const KINDS = Object.keys( SEGMENTS );
+/** The same kinds in the same order as the rules know them by number. */
+export const KINDS = STRETCHES;
 
 /** What stands in one stretch, in local coordinates. */
 export function buildSegment( kind ) {

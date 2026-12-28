@@ -6,8 +6,10 @@
 // node tools/check-steps.mjs [--name=runner] [--speeds=13,19] [--trace=13]
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { Motion, Rig, SWING } from '../src/character/motion.js';
-import { Runner, R } from '../src/sim/runner.js';
+import { allocateMotion, SWING } from '../src/character/motionData.js';
+import { resetMotion, updateMotion } from '../src/character/motionLogic.js';
+import { createRig } from '../src/character/rig.js';
+import { allocateBodies } from '../src/sim/gameData.js';
 import { L } from '../src/character/channels.js';
 
 const DEG = 180 / Math.PI, dt = .22 / 60;
@@ -15,13 +17,13 @@ export const person = ( name ) => { const b = fs.readFileSync( `public/gen/human
 
 export function follow( data, speed, secs = 3.2, warm = 1.2 ) {
 
-	const rig = new Rig( data ), m = new Motion( rig, { ground: () => 0 } ), S = new Runner( { ground: () => 0 } ).s, rows = [ [], [] ];
-	S[ R.VZ ] = - speed;
+	const rig = createRig( data ), m = resetMotion( allocateMotion( rig ) ), S = allocateBodies( 1 ), l = m.legs, rows = [ [], [] ];
+	S.vz[ 0 ] = - speed;
 	for ( let f = 0; f * dt < secs; f ++ ) {
 
-		S[ R.Z ] -= speed * dt;
-		m.update( dt, S );
-		if ( f * dt >= warm ) for ( let s = 0; s < 2; s ++ ) { const l = m.legs[ s ], j = rig.side[ s ].foot * 3; rows[ s ].push( { t: f * dt, air: l.mode === SWING, u: l.u, age: l.age, y: rig.P[ j + 1 ], z: rig.P[ j + 2 ], x: rig.P[ j ], hip: l.a[ L.hip ] * DEG, knee: l.a[ L.knee ] * DEG, ankle: l.a[ L.ankle ] * DEG, toe: l.a[ L.toe ] * DEG, pitch: l.pitch * DEG } ); }
+		S.z[ 0 ] -= speed * dt;
+		updateMotion( m, dt, S, 0 );
+		if ( f * dt >= warm ) for ( let s = 0; s < 2; s ++ ) { const a = l.a[ s ], j = rig.side[ s ].foot * 3; rows[ s ].push( { t: f * dt, air: l.mode[ s ] === SWING, u: l.u[ s ], age: l.age[ s ], y: rig.P[ j + 1 ], z: rig.P[ j + 2 ], x: rig.P[ j ], hip: a[ L.hip ] * DEG, knee: a[ L.knee ] * DEG, ankle: a[ L.ankle ] * DEG, toe: a[ L.toe ] * DEG, pitch: l.pitch[ s ] * DEG } ); }
 
 	}
 	return rows;

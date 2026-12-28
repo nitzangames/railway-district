@@ -1,8 +1,7 @@
 // Plays the game in a browser like a person would and reports anything that breaks. node tools/check-play.mjs [--url=http://localhost:5199/]
 import puppeteer from 'puppeteer-core';
 import { createServer } from 'vite';
-import { ACT, R } from '../src/sim/runner.js';
-import { STATE } from '../src/sim/game.js';
+import { ACT, STATE } from '../src/sim/gameData.js';
 let url = process.argv.find( ( a ) => a.startsWith( '--url=' ) )?.slice( 6 ), vite = null;
 if ( ! url ) { vite = await createServer( { server: { port: 0, hmr: false, forwardConsole: false }, logLevel: 'error' } ); await vite.listen(); url = vite.resolvedUrls.local[ 0 ]; }
 let b = null;
@@ -11,7 +10,7 @@ const p = await b.newPage(), bad = [], wait = ( ms ) => new Promise( ( r ) => se
 p.on( 'pageerror', ( e ) => bad.push( 'error: ' + e.message ) );
 p.on( 'console', ( m ) => /error|warn/.test( m.type() ) && bad.push( m.type() + ': ' + m.text().slice( 0, 240 ) ) );
 const expect = ( ok, text ) => { console.log( ok ? 'ok  ' : 'FAIL', text ); if ( ! ok ) bad.push( text ); };
-const now = () => p.evaluate( ( R ) => ( { mode: document.querySelector( '.hud' ).dataset.mode, state: app.game.state, x: app.game.view[ R.X ], y: app.game.view[ R.Y ], far: app.game.distance, shift: app.line.shift, panel: document.querySelector( '.panel' ).innerText.replace( /\s+/g, ' ' ) } ), R );
+const now = () => p.evaluate( () => ( { mode: document.querySelector( '.hud' ).dataset.mode, state: app.gd.state, x: app.gd.view.x[ 0 ], y: app.gd.view.y[ 0 ], far: app.distance(), shift: app.line.shift, panel: document.querySelector( '.panel' ).innerText.replace( /\s+/g, ' ' ) } ) );
 const until = ( f, ms, ...a ) => p.waitForFunction( f, { timeout: ms, polling: 30 }, ...a ).then( () => true, () => false );
 const key = ( k ) => p.keyboard.press( k, { delay: 30 } ), pic = ( n ) => p.screenshot( { path: `shots/play_${n}.png` } );
 try {
@@ -29,9 +28,9 @@ try {
 	await key( 'KeyD' ); await wait( 700 );
 	a = await now(); expect( a.x > c.x + 1.5, `D changes back: ${a.x.toFixed( 1 )} m` );
 	const floor = a.y; await key( 'ArrowUp' );
-	expect( await until( ( y, Y ) => app.game.view[ Y ] > y + .3, 1500, floor, R.Y ), 'up arrow leaves the ground' );
+	expect( await until( ( y ) => app.gd.view.y[ 0 ] > y + .3, 1500, floor ), 'up arrow leaves the ground' );
 	await wait( 900 ); await key( 'ArrowDown' );
-	expect( await until( ( A, slide ) => app.game.view[ A ] === slide, 800, R.ACT, ACT.SLIDE ), 'down arrow slides' );
+	expect( await until( ( slide ) => app.gd.view.act[ 0 ] === slide, 800, ACT.SLIDE ), 'down arrow slides' );
 	expect( await until( () => app.dust.cloud.mesh.visible && app.dust.cloud.g.instanceCount > 6 && app.dust.stones.some( ( s ) => s.mesh.visible ), 800 ), 'sliding raises dust and stones' );
 	await key( 'Escape' ); await wait( 200 );
 	a = await now(); await wait( 500 ); c = await now(); await pic( 'pause' );
@@ -48,11 +47,11 @@ try {
 	expect( shown === 1100 && Math.abs( steps - Math.round( steps ) ) < .02 && Math.abs( cw / ch - 1100 / 760 ) < .01, `follows the window size: drawn at ${cw} x ${ch}` );
 	// Up a ramp and along the roofs, with everything there is to pick up. Seed 3 starts with a ramp.
 	await p.evaluate( () => app.setCamera( 'run:20,3' ) );
-	expect( await until( ( Y ) => app.game.view[ Y ] > 3.8, 15000, R.Y ), 'a ramp leads up to the roof of a train' );
+	expect( await until( () => app.gd.view.y[ 0 ] > 3.8, 15000 ), 'a ramp leads up to the roof of a train' );
 	await wait( 1200 ); await pic( 'roof' );
-	const rich = await p.evaluate( () => ( { coins: app.game.coins, text: document.querySelector( '.coins b' ).textContent } ) );
+	const rich = await p.evaluate( () => ( { coins: app.gd.coins, text: document.querySelector( '.coins b' ).textContent } ) );
 	expect( rich.coins > 5 && Math.abs( rich.coins - + rich.text ) < 4, `coins are counted: ${rich.text}` );
-	expect( await until( () => app.game.power.some( ( t ) => t > 0 ) && document.querySelector( '.powers .on' ), 40000 ), 'a power-up is picked up and shown' );
+	expect( await until( () => app.gd.power.some( ( t ) => t > 0 ) && document.querySelector( '.powers .on' ), 40000 ), 'a power-up is picked up and shown' );
 	await pic( 'power' );
 	// Far along the line everything is moved back towards the origin. Nobody may notice.
 	await p.evaluate( () => app.setCamera( 'run:1780,3' ) ); a = await now();

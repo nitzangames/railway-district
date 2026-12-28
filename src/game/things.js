@@ -1,7 +1,6 @@
-// Pictures for what stands and moves on the course: a store of ready-made blocks for each kind of thing, handed out as things come up.
+// Board: pictures for what stands and moves on the course: a store of ready-made blocks for each kind of thing, handed out as things come up.
 import * as THREE from 'three/webgpu';
-import { PASS, THINGS } from '../sim/balance.js';
-import { MAX } from '../sim/course.js';
+import { KIND_ACT, KIND_D, KIND_RAIL, KIND_W, KIND_Y1, MAX, PASS, THINGS } from '../sim/balance.js';
 import { LODS } from '../world/layout.js';
 
 /** How many of each the course has out at once, with some to spare (tools/check-game.mjs counts them). */
@@ -10,94 +9,93 @@ export const THING_ASSETS = THINGS.map( ( t ) => t.name );
 const FAR = 292;
 const _m = new THREE.Matrix4(), _v = new THREE.Vector4();
 
-export class Things {
+export function createThings( world ) {
 
-	constructor( world ) {
+	const things = {
+		world,
+		blocks: [],								// every block there is, by number
+		free: THINGS.map( () => [] ),			// numbers of those in store, for each kind
+		shown: new Int16Array( MAX.things ).fill( - 1 ),		// block of each slot of the course, or -1
+		serial: new Uint32Array( MAX.things ), kind: new Int8Array( MAX.things ),
+		area: new Float64Array( 3 * 4 )			// where on screen something moves, for each lane: left, top, right, bottom
+	};
+	THINGS.forEach( ( t, k ) => { for ( let i = 0; i < STORE[ t.name ]; i ++ ) things.free[ k ].push( make( things, k, i ) ); } );
+	return things;
 
-		this.world = world;
-		this.free = THINGS.map( ( t ) => Array.from( { length: STORE[ t.name ] }, ( _, i ) => this.make( t, i ) ) );
-		this.shown = new Array( MAX ).fill( null );			// block of each slot of the course
-		this.serial = new Uint32Array( MAX );
-		this.kind = new Int8Array( MAX );
-		this.area = [ 0, 1, 2 ].map( () => new THREE.Vector4() );
+}
+
+function make( { world, blocks }, k, i ) {
+
+	// Turned both ways, so that the same thing is not always seen from the same side.
+	const b = world.add( [ { a: THINGS[ k ].name, p: [ 0, 0, 0 ], s: ( i * .618 ) % 1 } ], LODS );
+	world.show( b, false );
+	return blocks.push( b ) - 1;
+
+}
+
+export function clearThings( things ) { for ( let i = 0; i < MAX.things; i ++ ) if ( things.shown[ i ] >= 0 ) drop( things, i ); }
+
+function drop( { world, blocks, free, shown, kind }, i ) {
+
+	const b = blocks[ shown[ i ] ];
+	world.show( b, false );
+	world.turn( b, 0 );
+	free[ kind[ i ] ].push( shown[ i ] );
+	shown[ i ] = - 1;
+
+}
+
+/** s: metres run. ahead: how far into the current step the picture is taken (seconds, negative). time: seconds on the clock. */
+export function updateThings( things, gd, s, shift, ahead, time ) {
+
+	const { world, blocks, free, shown, serial, kind } = things, { thingKind, thingSerial, thingX, thingY, thingZ, thingV, thingWake, thingTurn } = gd;
+	// All slots, not only the live ones: those that have ended have a block to give back. Which block goes where depends on this order.
+	for ( let i = 0; i < MAX.things; i ++ ) {
+
+		const k = thingKind[ i ];
+		if ( shown[ i ] >= 0 && ( k < 0 || serial[ i ] !== thingSerial[ i ] ) ) drop( things, i );
+		if ( k < 0 || - thingZ[ i ] - s > FAR ) continue;
+		if ( shown[ i ] < 0 ) {
+
+			if ( free[ k ].length === 0 ) { console.warn( 'made another ' + THINGS[ k ].name ); free[ k ].push( make( things, k, i ) ); }
+			shown[ i ] = free[ k ].pop();
+			serial[ i ] = thingSerial[ i ];
+			kind[ i ] = k;
+			world.turn( blocks[ shown[ i ] ], thingTurn[ i ] );
+			world.show( blocks[ shown[ i ] ], true );
+
+		}
+		// What there is to take turns and floats.
+		const b = blocks[ shown[ i ] ], going = s > thingWake[ i ], gift = KIND_ACT[ k ] === PASS.TAKE;
+		if ( gift ) world.turn( b, time * 2.1 );
+		world.stir( b, going || gift );
+		world.move( b, thingX[ i ], thingY[ i ] + KIND_RAIL[ k ] + ( gift ? Math.sin( time * 2.6 ) * .07 : 0 ), thingZ[ i ] + ( going ? thingV[ i ] * ahead : 0 ) + shift );
 
 	}
 
-	make( t, i ) {
+}
 
-		// Turned both ways, so that the same thing is not always seen from the same side.
-		const b = this.world.add( [ { a: t.name, p: [ 0, 0, 0 ], s: ( i * .618 ) % 1 } ], LODS );
-		this.world.show( b, false );
-		return b;
+/** Tell the upscaler where trains and trolleys are moving on screen. Those that follow each other count as one. */
+export function coverThings( { shown, area }, gd, pipe, camera, s, shift ) {
 
-	}
+	const { movers, moverCount, thingKind, thingX, thingY, thingZ, thingWake } = gd;
+	_m.multiplyMatrices( camera.projectionMatrix, camera.matrixWorldInverse );
+	for ( let a = 0; a < 12; a += 4 ) { area[ a ] = area[ a + 1 ] = 2; area[ a + 2 ] = area[ a + 3 ] = - 1; }
+	for ( let j = 0; j < moverCount; j ++ ) {
 
-	clear() { for ( let i = 0; i < MAX; i ++ ) this.drop( i ); }
+		const i = movers[ j ], x = thingX[ i ], k = thingKind[ i ], d = KIND_D[ k ], a = x < - 1 ? 0 : x > 1 ? 8 : 4, left = x < camera.position.x;
+		if ( shown[ i ] < 0 || s <= thingWake[ i ] ) continue;
+		for ( let c = 0; c < 8; c ++ ) {
 
-	drop( i ) {
-
-		const b = this.shown[ i ];
-		if ( ! b ) return;
-		this.world.show( b, false );
-		this.world.turn( b, 0 );
-		this.free[ this.kind[ i ] ].push( b );
-		this.shown[ i ] = null;
-
-	}
-
-	/** ahead: how far into the current step the picture is taken (seconds, negative). time: seconds on the clock. */
-	update( course, s, shift, ahead, time ) {
-
-		const { world } = this;
-		for ( let i = 0; i < MAX; i ++ ) {
-
-			const k = course.kind[ i ];
-			if ( this.shown[ i ] && ( k < 0 || this.serial[ i ] !== course.serial[ i ] ) ) this.drop( i );
-			if ( k < 0 || - course.z[ i ] - s > FAR ) continue;
-			const t = THINGS[ k ], going = s > course.wake[ i ];
-			let b = this.shown[ i ];
-			if ( ! b ) {
-
-				b = this.shown[ i ] = this.free[ k ].pop();
-				if ( ! b ) { console.warn( 'made another ' + t.name ); b = this.shown[ i ] = this.make( t, i ); }
-				this.serial[ i ] = course.serial[ i ];
-				this.kind[ i ] = k;
-				world.turn( b, course.turn[ i ] );
-				world.show( b, true );
-
-			}
-			// What there is to take turns and floats.
-			const gift = t.act === PASS.TAKE;
-			if ( gift ) world.turn( b, time * 2.1 );
-			world.stir( b, going || gift );
-			world.move( b, course.x[ i ], course.y[ i ] + ( t.rail || 0 ) + ( gift ? Math.sin( time * 2.6 ) * .07 : 0 ), course.z[ i ] + ( going ? course.v[ i ] * ahead : 0 ) + shift );
+			_v.set( x + ( c & 1 ? 1.1 : - 1.1 ) * KIND_W[ k ], thingY[ i ] + ( c & 2 ? KIND_Y1[ k ] + .3 : - .1 ), thingZ[ i ] + ( c & 4 ? 1 : - 1 ) * ( d + .3 ) + shift, 1 ).applyMatrix4( _m );
+			const near = _v.w < .1, u = _v.x / _v.w * .5 + .5, v = .5 - _v.y / _v.w * .5;
+			if ( near && _v.w <= - 2 * d ) continue;
+			area[ a ] = Math.min( area[ a ], near ? ( left ? 0 : .5 ) : u ); area[ a + 1 ] = near ? 0 : Math.min( area[ a + 1 ], v );
+			area[ a + 2 ] = Math.max( area[ a + 2 ], near ? ( left ? .5 : 1 ) : u ); area[ a + 3 ] = near ? 1 : Math.max( area[ a + 3 ], v );
 
 		}
 
 	}
-
-	/** Tell the upscaler where trains and trolleys are moving on screen. Those that follow each other count as one. */
-	cover( pipe, camera, course, s, shift ) {
-
-		_m.multiplyMatrices( camera.projectionMatrix, camera.matrixWorldInverse );
-		for ( let l = 0; l < 3; l ++ ) this.area[ l ].set( 2, 2, - 1, - 1 );
-		for ( let i = 0; i < MAX; i ++ ) {
-
-			const k = course.kind[ i ];
-			if ( k < 0 || ! this.shown[ i ] || s <= course.wake[ i ] ) continue;
-			const t = THINGS[ k ], q = this.area[ course.x[ i ] < - 1 ? 0 : course.x[ i ] > 1 ? 2 : 1 ];
-			for ( let c = 0; c < 8; c ++ ) {
-
-				_v.set( course.x[ i ] + ( c & 1 ? 1.1 : - 1.1 ) * t.w, course.y[ i ] + ( c & 2 ? t.y1 + .3 : - .1 ), course.z[ i ] + ( c & 4 ? 1 : - 1 ) * ( t.d + .3 ) + shift, 1 ).applyMatrix4( _m );
-				if ( _v.w < .1 ) { if ( _v.w > - 2 * t.d ) q.set( Math.min( q.x, course.x[ i ] < camera.position.x ? 0 : .5 ), 0, Math.max( q.z, course.x[ i ] < camera.position.x ? .5 : 1 ), 1 ); continue; }
-				const x = _v.x / _v.w * .5 + .5, y = .5 - _v.y / _v.w * .5;
-				q.set( Math.min( q.x, x ), Math.min( q.y, y ), Math.max( q.z, x ), Math.max( q.w, y ) );
-
-			}
-
-		}
-		for ( const q of this.area ) if ( q.z > q.x && q.z > 0 && q.x < 1 ) pipe.mover( q.x, q.y, q.z, q.w );
-
-	}
+	for ( let a = 0; a < 12; a += 4 ) if ( area[ a + 2 ] > area[ a ] && area[ a + 2 ] > 0 && area[ a ] < 1 ) pipe.mover( area[ a ], area[ a + 1 ], area[ a + 2 ], area[ a + 3 ] );
 
 }

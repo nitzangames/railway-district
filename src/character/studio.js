@@ -5,11 +5,13 @@ import { createLoading } from '../loading.js';
 import { createEngine, Q } from '../engine.js';
 import { createFloor } from '../inspect/floor.js';
 import { createOrbit } from '../inspect/orbit.js';
-import { Runner, R, ACT } from '../sim/runner.js';
+import { LEGS } from '../sim/balance.js';
+import { ACT, allocateBodies } from '../sim/gameData.js';
+import { fall, jump, placeBody, rise, slide, stumble, updateBody, vault as leap } from '../sim/bodyLogic.js';
 import { SHADOW_LAYER } from '../world/world.js';
-import { Person, loadPerson, PERSON_SURFACES } from './person.js';
+import { coverPerson, createPerson, loadPerson, PERSON_SURFACES, resetPerson, updatePerson } from './person.js';
 import { OUTFITS, TONES } from './materials.js';
-import { STANCE } from './motion.js';
+import { STANCE } from './motionData.js';
 import { L } from './channels.js';
 
 const $ = ( id ) => document.getElementById( id );
@@ -53,14 +55,15 @@ const blocks = Array.from( { length: 3 }, () => {
 let block = 0;
 function vault() {
 
-	const ahead = runner.b.vaultReach, S = runner.s;
-	if ( ! runner.vault( .905, ahead ) ) return;
-	blocks[ block = ( block + 1 ) % blocks.length ].position.set( S[ R.X ] + .35, 0, S[ R.Z ] - ahead - .10 );
+	const ahead = LEGS.vaultReach;
+	if ( ! leap( S, ME, LEGS, .905, ahead ) ) return;
+	blocks[ block = ( block + 1 ) % blocks.length ].position.set( S.x[ ME ] + .35, 0, S.z[ ME ] - ahead - .10 );
 
 }
-let runner = new Runner(), loaded = await person_;
+/** One body, on level ground. */
+const S = allocateBodies( 1 ), ME = 0, level = () => 0, loaded = await person_;
 const outfit = OUTFITS[ Q.get( 'outfit' ) ] ? Q.get( 'outfit' ) : 'ember', tone = TONES[ Q.get( 'tone' ) ] ? Q.get( 'tone' ) : 'light';
-const person = new Person( scene, loaded, M, { outfit, tone } );
+const person = createPerson( scene, loaded, M, { outfit, tone } );
 const orbit = createOrbit( camera, renderer.domElement );
 engine.light( + ( Q.get( 'turn' ) ?? 70 ) * Math.PI / 180, 1 );
 
@@ -96,14 +99,13 @@ function look( name ) {
 const clock = { rate: 1, paused: false, step: 0, demo: null };
 function advance( dt ) {
 
-	if ( dt > 0 ) { clock.demo?.( dt ); runner.update( dt ); person.update( dt, runner.s ); }
-	const S = runner.s;
-	base.set( S[ R.X ], 0, S[ R.Z ] );
+	if ( dt > 0 ) { clock.demo?.( dt ); updateBody( S, ME, LEGS, dt, level ); updatePerson( person, dt, S, ME ); }
+	base.set( S.x[ ME ], 0, S.z[ ME ] );
 	// Close-ups go with the hips when they leave their usual height.
 	const low = person.rig.P[ person.rig.id.pelvis * 3 + 1 ] - .93;
-	follow.x += ( S[ R.X ] - follow.x ) * ( dt > 0 ? 1 - Math.exp( - dt * 6 ) : 0 );
+	follow.x += ( S.x[ ME ] - follow.x ) * ( dt > 0 ? 1 - Math.exp( - dt * 6 ) : 0 );
 	follow.y += ( ( shot === 'feet' ? 0 : low * .55 ) - follow.y ) * ( dt > 0 ? 1 - Math.exp( - dt * 5 ) : 0 );
-	follow.z = S[ R.Z ];
+	follow.z = S.z[ ME ];
 	centre.value.set( follow.x, follow.z );
 
 }
@@ -112,13 +114,13 @@ function draw( dt ) {
 	orbit.update( dt );
 	camera.position.add( follow );
 	camera.updateMatrixWorld();
-	person.cover( pipe, camera, engine.sun.position );
+	coverPerson( person, pipe, camera, engine.sun.position );
 	engine.frame( dt );
 
 }
 
 // Everything in one go, for looking at while it plays.
-const TOUR = [ [ 0, () => { runner.goal = 0; } ], [ 2.5, () => { runner.goal = 1.4; } ], [ 6, () => { runner.goal = 3.2; } ], [ 9, () => { runner.goal = 7; } ], [ 12, () => runner.jump() ], [ 14, () => runner.slide() ], [ 16, vault ], [ 18, () => { runner.lane = 2; } ], [ 19.2, () => { runner.lane = - 2; } ], [ 20.6, () => { runner.lane = 0; } ], [ 22, () => { runner.goal = 9.5; } ], [ 25, () => runner.stumble() ], [ 28, () => runner.fall() ], [ 31, () => runner.rise() ], [ 32.6, () => { runner.goal = 0; } ], [ 35, () => {} ] ];
+const TOUR = [ [ 0, () => { S.goal[ ME ] = 0; } ], [ 2.5, () => { S.goal[ ME ] = 1.4; } ], [ 6, () => { S.goal[ ME ] = 3.2; } ], [ 9, () => { S.goal[ ME ] = 7; } ], [ 12, () => jump( S, ME, LEGS ) ], [ 14, () => slide( S, ME, LEGS ) ], [ 16, vault ], [ 18, () => { S.lane[ ME ] = 2; } ], [ 19.2, () => { S.lane[ ME ] = - 2; } ], [ 20.6, () => { S.lane[ ME ] = 0; } ], [ 22, () => { S.goal[ ME ] = 9.5; } ], [ 25, () => stumble( S, ME, LEGS ) ], [ 28, () => fall( S, ME ) ], [ 31, () => rise( S, ME, LEGS ) ], [ 32.6, () => { S.goal[ ME ] = 0; } ], [ 35, () => {} ] ];
 function tour() {
 
 	let t = 0, i = 0;
@@ -134,7 +136,7 @@ function tour() {
 
 }
 
-const ACTIONS = [ [ 'Jump', 'Space', () => runner.jump() ], [ 'Slide', 'S', () => runner.slide() ], [ 'Vault', 'V', vault ], [ 'Stumble', 'X', () => runner.stumble() ], [ 'Step left', 'A', () => { runner.lane -= 1.4; } ], [ 'Step right', 'D', () => { runner.lane += 1.4; } ], [ 'Fall', 'F', () => runner.s[ R.ACT ] === ACT.DOWN ? runner.rise() : runner.fall() ], [ 'High jump', 'J', () => runner.jump( 2.2 ) ] ];
+const ACTIONS = [ [ 'Jump', 'Space', () => jump( S, ME, LEGS ) ], [ 'Slide', 'S', () => slide( S, ME, LEGS ) ], [ 'Vault', 'V', vault ], [ 'Stumble', 'X', () => stumble( S, ME, LEGS ) ], [ 'Step left', 'A', () => { S.lane[ ME ] -= 1.4; } ], [ 'Step right', 'D', () => { S.lane[ ME ] += 1.4; } ], [ 'Fall', 'F', () => S.act[ ME ] === ACT.DOWN ? rise( S, ME, LEGS ) : fall( S, ME ) ], [ 'High jump', 'J', () => jump( S, ME, LEGS, 2.2 ) ] ];
 const PACES = [ [ 'Stand', 0 ], [ 'Walk', 1.4 ], [ 'Jog', 3 ], [ 'Run', 5.6 ], [ 'Sprint', 9.5 ] ];
 
 // --- panel -----------------------------------------------------------------------------------------------------------
@@ -148,14 +150,14 @@ if ( ! auto ) {
 	// The slider runs from one named pace to the next in equal steps.
 	const pace = ( x ) => { const i = Math.min( Math.floor( x ), PACES.length - 2 ), a = PACES[ i ][ 1 ], b = PACES[ i + 1 ][ 1 ]; return a + ( b - a ) * ( x - i ); };
 	const notch = ( v ) => { const i = Math.max( 0, PACES.findLastIndex( ( p, k ) => p[ 1 ] <= v && k < PACES.length - 1 ) ), a = PACES[ i ][ 1 ], b = PACES[ i + 1 ][ 1 ]; return i + ( v - a ) / ( b - a ); };
-	const speed = el( 'input', { id: 'speed', type: 'range', min: 0, max: PACES.length - 1, step: .02, value: 0, oninput: () => { clock.demo = null; runner.goal = pace( + speed.value ); show(); mark(); } } );
+	const speed = el( 'input', { id: 'speed', type: 'range', min: 0, max: PACES.length - 1, step: .02, value: 0, oninput: () => { clock.demo = null; S.goal[ ME ] = pace( + speed.value ); show(); mark(); } } );
 	speed.setAttribute( 'aria-label', 'Speed' );
 	const now = el( 'div', { className: 'big' } ), note = el( 'p' );
 	const facts = [ 'Steps a minute', 'Step length', 'Foot on the ground', 'Knee, right', 'Hip height' ].map( ( n ) => { const v = el( 'td' ); return { row: el( 'tr', {}, el( 'td', { textContent: n } ), v ), v }; } );
 	const check = ( text, k ) => { const i = el( 'input', { type: 'checkbox', onchange: () => { set[ k ] = i.checked; if ( k === 'clay' ) clay( i.checked ); } } ); return el( 'label', { className: 'check' }, i, text ); };
 	$( 'side' ).append(
 		el( 'div', {}, el( 'h2', { textContent: 'Movement studio' } ), el( 'p', {}, el( 'a', { href: './', textContent: 'Railway' } ), el( 'a', { href: './#runner', textContent: 'Runner on the platform' } ), el( 'a', { href: 'inspect.html', textContent: 'Assets' } ) ) ),
-		el( 'section', {}, now, note, speed, el( 'div', { className: 'ticks' }, ...PACES.map( ( [ n, v ] ) => el( 'button', { textContent: n, onclick: act( () => { runner.goal = v; speed.value = notch( v ); } ) } ) ) ) ),
+		el( 'section', {}, now, note, speed, el( 'div', { className: 'ticks' }, ...PACES.map( ( [ n, v ] ) => el( 'button', { textContent: n, onclick: act( () => { S.goal[ ME ] = v; speed.value = notch( v ); } ) } ) ) ) ),
 		el( 'section', {}, el( 'h3', { textContent: 'Actions' } ), el( 'div', { className: 'acts' }, ...ACTIONS.map( ( [ n, k, f ] ) => el( 'button', { onclick: act( f ) }, n, el( 'kbd', { textContent: k } ) ) ) ) ),
 		el( 'section', {}, el( 'h3', { textContent: 'Play' } ), seg( [ [ 'Tour of everything', () => !! clock.demo, () => clock.demo ? clock.demo = null : tour() ] ] ), el( 'div', { style: 'height:6px' } ), seg( [ [ 'Pause', () => clock.paused, () => { clock.paused = ! clock.paused; } ], [ 'Next frame', () => false, () => { clock.paused = true; clock.step = 1; } ], ...[ [ '1/8', .125 ], [ '1/4', .25 ], [ '1/2', .5 ], [ 'Real', 1 ] ].map( ( [ n, v ] ) => [ n, () => clock.rate === v, () => { clock.rate = v; clock.paused = false; } ] ) ], 'wrap' ) ),
 		el( 'section', {}, el( 'h3', { textContent: 'Clothes' } ), seg( Object.entries( OUTFITS ).map( ( [ k, o ] ) => [ o.label, () => state.outfit === k, () => { state.outfit = k; person.materials.wear( k ); } ] ), 'wrap' ), el( 'div', { style: 'height:6px' } ), seg( Object.keys( TONES ).map( ( k ) => [ k[ 0 ].toUpperCase() + k.slice( 1 ), () => state.tone === k, () => { state.tone = k; person.materials.tone( k ); } ] ) ) ),
@@ -179,11 +181,11 @@ if ( ! auto ) {
 
 		if ( t - shown < 90 ) return;
 		shown = t;
-		const S = runner.s, v = Math.hypot( S[ R.VX ], S[ R.VZ ] ), g = person.motion.g, still = v < .1, a = S[ R.ACT ], leg = person.motion.legs[ 0 ];
+		const v = Math.hypot( S.vx[ ME ], S.vz[ ME ] ), g = person.motion.g, still = v < .1, a = S.act[ ME ];
 		now.replaceChildren( v.toFixed( 1 ), el( 'small', { textContent: ` m/s · ${( v * 3.6 ).toFixed( 0 )} km/h` } ) );
 		note.textContent = a ? names[ a ] : still ? 'Standing' : v < 2.1 ? 'Walking' : v < 4.2 ? 'Jogging' : v < 7.5 ? 'Running' : 'Sprinting';
-		if ( clock.demo ) speed.value = notch( runner.goal );
-		[ still ? '0' : ( 120 / g[ 0 ] ).toFixed( 0 ), still ? '0' : ( v * g[ 0 ] / 2 ).toFixed( 2 ) + ' m', still ? 'Both' : ( g[ 1 ] * 100 ).toFixed( 0 ) + '% of a stride', ( leg.a[ L.knee ] * 180 / Math.PI ).toFixed( 0 ) + '°', ( person.rig.P[ person.rig.id.pelvis * 3 + 1 ] * 100 ).toFixed( 0 ) + ' cm' ].forEach( ( t, i ) => { facts[ i ].v.textContent = t; } );
+		if ( clock.demo ) speed.value = notch( S.goal[ ME ] );
+		[ still ? '0' : ( 120 / g[ 0 ] ).toFixed( 0 ), still ? '0' : ( v * g[ 0 ] / 2 ).toFixed( 2 ) + ' m', still ? 'Both' : ( g[ 1 ] * 100 ).toFixed( 0 ) + '% of a stride', ( person.motion.legs.a[ 0 ][ L.knee ] * 180 / Math.PI ).toFixed( 0 ) + '°', ( person.rig.P[ person.rig.id.pelvis * 3 + 1 ] * 100 ).toFixed( 0 ) + ' cm' ].forEach( ( t, i ) => { facts[ i ].v.textContent = t; } );
 
 	};
 	addEventListener( 'keydown', ( e ) => {
@@ -211,11 +213,11 @@ let drawn = false;
 function overlay() {
 
 	if ( ! set.bones ) { if ( drawn ) ink.clearRect( 0, 0, lines.width, lines.height ), drawn = false; return; }
-	const w = view.clientWidth, h = view.clientHeight, { rig, motion } = person, S = runner.s;
+	const w = view.clientWidth, h = view.clientHeight, { rig, motion: { legs } } = person;
 	if ( lines.width !== w || lines.height !== h ) lines.width = w, lines.height = h;
 	ink.clearRect( 0, 0, w, h );
 	drawn = true;
-	const at = ( v, i ) => { v.set( rig.P[ i * 3 ] + S[ R.X ], rig.P[ i * 3 + 1 ], rig.P[ i * 3 + 2 ] + S[ R.Z ] ).project( camera ); v.x = ( v.x + 1 ) / 2 * w; v.y = ( 1 - v.y ) / 2 * h; return v; };
+	const at = ( v, i ) => { v.set( rig.P[ i * 3 ] + S.x[ ME ], rig.P[ i * 3 + 1 ], rig.P[ i * 3 + 2 ] + S.z[ ME ] ).project( camera ); v.x = ( v.x + 1 ) / 2 * w; v.y = ( 1 - v.y ) / 2 * h; return v; };
 	ink.lineWidth = 2;
 	for ( let i = 1; i < rig.count; i ++ ) {
 
@@ -225,10 +227,10 @@ function overlay() {
 		ink.beginPath(); ink.moveTo( _a.x, _a.y ); ink.lineTo( _b.x, _b.y ); ink.stroke();
 
 	}
-	for ( const leg of motion.legs ) if ( leg.mode === STANCE ) {
+	for ( let s = 0; s < 2; s ++ ) if ( legs.mode[ s ] === STANCE ) {
 
-		_a.set( leg.at[ 0 ], leg.at[ 1 ], leg.at[ 2 ] ).project( camera );
-		ink.fillStyle = leg.s ? '#7ec8ff' : '#ffb35c';
+		_a.fromArray( legs.at[ s ] ).project( camera );
+		ink.fillStyle = s ? '#7ec8ff' : '#ffb35c';
 		ink.beginPath(); ink.arc( ( _a.x + 1 ) / 2 * w, ( 1 - _a.y ) / 2 * h, 5, 0, 7 ); ink.fill();
 
 	}
@@ -243,25 +245,26 @@ orbit.update( 0 );
 await loading.to( .72, 'Preparing the graphics', 2.5 );
 await pipe.compile( ( share ) => loading.to( .72 + .25 * share ) );
 window.app = Object.assign( engine, {
-	person, look, clock, advance, draw, orbit, vault, R, ACT, VIEWS,
+	person, look, clock, advance, draw, orbit, vault, ACT, VIEWS,
+	/** The body everything follows, and what it can do. */
+	body: S, jump: ( height ) => jump( S, ME, LEGS, height ), slide: () => slide( S, ME, LEGS ), stumble: () => stumble( S, ME, LEGS ), fall: () => fall( S, ME ), rise: () => rise( S, ME, LEGS ),
 	/** Start over, already moving at a speed. */
 	reset( speed = 0 ) {
 
-		runner = new Runner();
-		runner.goal = speed;
-		runner.s[ R.VZ ] = - speed;
-		person.reset();
+		placeBody( S, ME, 0, 0, 0 );
+		S.goal[ ME ] = speed;
+		S.vz[ ME ] = - speed;
+		resetPerson( person );
 		follow.set( 0, 0, 0 );
 		advance( 1 / 60 );
 
 	}
 } );
-Object.defineProperty( window.app, 'runner', { get: () => runner } );
 
 if ( ! auto ) {
 
 	addEventListener( 'resize', engine.resize );
-	if ( Q.has( 'speed' ) ) runner.goal = + Q.get( 'speed' ); else tour();
+	if ( Q.has( 'speed' ) ) S.goal[ ME ] = + Q.get( 'speed' ); else tour();
 	let last = performance.now(), settle = 40;
 	renderer.setAnimationLoop( ( t ) => {
 

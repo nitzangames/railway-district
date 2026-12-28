@@ -1,127 +1,118 @@
-// Pictures of the coins: three meshes with one place in each for every coin that needs it. Coins near by have a milled edge, all have the full
+// Board: pictures of the coins: three meshes with one place in each for every coin that needs it. Coins near by have a milled edge, all have the full
 // drawing on their faces; what differs further off is only the number of corners. A coin that is taken jumps up and is gone.
 import * as THREE from 'three/webgpu';
-import { COIN, COINS } from '../sim/course.js';
+import { MAX } from '../sim/balance.js';
+import { COIN } from '../sim/gameData.js';
 import { SHADOW_LAYER } from '../world/world.js';
 
 /** Coins are there from FAR metres on, growing in over the last GROW of them. Those nearer than NEAR are drawn in full, those nearer than SHADE cast a shadow. */
 const FAR = 255, GROW = 45, NEAR = 15, SHADE = 80, POPS = 14, POP = .26, NIL = 1e-4;
-const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), UP = new THREE.Vector3( 0, 1, 0 );
 
-/** Places in one instanced mesh. The lowest free one goes first and nothing beyond the last taken one is drawn. A coin keeps its place as long as it is there:
- *  the renderer tells its motion by comparing the same place in two frames. */
-class Places {
+/** Places in one instanced mesh. The lowest free one goes first and nothing beyond the last taken one is drawn. A coin keeps its place as long as it is
+ *  there: the renderer tells its motion by comparing the same place in two frames. */
+function createPlaces( scene, geometry, material, size, shadow ) {
 
-	constructor( scene, geometry, material, size, shadow ) {
-
-		const g = geometry.clone();
-		g.setAttribute( 'iSeed', new THREE.InstancedBufferAttribute( new Float32Array( size * 2 ).map( ( v, i ) => i % 2 ? 0 : i * .618 % 1 ), 2 ) );
-		const m = this.mesh = new THREE.InstancedMesh( g, material, size );
-		m.frustumCulled = m.matrixAutoUpdate = false;
-		m.castShadow = shadow;
-		m.receiveShadow = ! shadow;
-		if ( shadow ) m.layers.set( SHADOW_LAYER );
-		scene.add( m );
-		this.size = size;
-		this.used = new Uint8Array( size );
-		this.at = new Int16Array( COINS ).fill( - 1 );		// place of each coin of the course
-		this.clear();
-
-	}
-
-	clear() {
-
-		this.used.fill( 0 );
-		this.at.fill( - 1 );
-		_m.makeScale( 0, 0, 0 );
-		for ( let i = 0; i < this.size; i ++ ) this.mesh.setMatrixAt( i, _m );
-
-	}
-
-	/** The place of coin i, a new one if it has none; -1 when all are taken. */
-	of( i ) {
-
-		if ( this.at[ i ] < 0 ) { const k = this.used.indexOf( 0 ); if ( k < 0 ) return - 1; this.used[ k ] = 1; this.at[ i ] = k; }
-		return this.at[ i ];
-
-	}
-
-	drop( i ) {
-
-		const k = this.at[ i ];
-		if ( k < 0 ) return;
-		this.mesh.setMatrixAt( k, _m.makeScale( 0, 0, 0 ) );
-		this.used[ k ] = 0;
-		this.at[ i ] = - 1;
-
-	}
-
-	done() {
-
-		this.mesh.count = this.used.lastIndexOf( 1 ) + 1;
-		this.mesh.visible = this.mesh.count > 0 && ! this.hidden;
-		this.mesh.instanceMatrix.needsUpdate = true;
-
-	}
+	const g = geometry.clone();
+	g.setAttribute( 'iSeed', new THREE.InstancedBufferAttribute( new Float32Array( size * 2 ).map( ( v, i ) => i % 2 ? 0 : i * .618 % 1 ), 2 ) );
+	const mesh = new THREE.InstancedMesh( g, material, size );
+	mesh.frustumCulled = mesh.matrixAutoUpdate = false;
+	mesh.castShadow = shadow;
+	mesh.receiveShadow = ! shadow;
+	if ( shadow ) mesh.layers.set( SHADOW_LAYER );
+	scene.add( mesh );
+	return { mesh, size, hidden: false, matrix: mesh.instanceMatrix.array, used: new Uint8Array( size ), at: new Int16Array( MAX.coins ) };		// at: place of each coin of the course
 
 }
 
-export class Coins {
+export function createCoins( { scene, assets, M } ) {
 
-	constructor( { scene, assets, M } ) {
+	const [ fine, plain, shape ] = assets.coin.map( ( l ) => l[ 0 ].geometry ), gold = M.lib.coinface;
+	const far = createPlaces( scene, plain, gold, 200, false ), near = createPlaces( scene, fine, gold, 34 + POPS, false ), shade = createPlaces( scene, shape, new THREE.MeshBasicNodeMaterial(), 90, true ), f = () => new Float32Array( POPS );
+	const coins = {
+		far, near, shade, all: [ far, near, shade ],
+		drawn: new Int16Array( MAX.coins ), drawnCount: 0,			// coins that have a place
+		popX: f(), popY: f(), popZ: f(), popAge: f(), nextPop: 0		// coins being taken: place along the line, seconds since
+	};
+	clearCoins( coins );
+	return coins;
 
-		const [ fine, plain, shape ] = assets.coin.map( ( l ) => l[ 0 ].geometry ), gold = M.lib.coinface;
-		this.far = new Places( scene, plain, gold, 200, false );
-		this.near = new Places( scene, fine, gold, 34 + POPS, false );
-		this.shade = new Places( scene, shape, new THREE.MeshBasicNodeMaterial(), 90, true );
-		this.all = [ this.far, this.near, this.shade ];
-		this.pops = new Float32Array( POPS * 4 );				// x, y, z along the line, seconds since it was taken
-		this.nextPop = 0;
-		this.clear();
+}
+
+export function clearCoins( coins ) {
+
+	for ( const p of coins.all ) { p.used.fill( 0 ); p.at.fill( - 1 ); for ( let i = 0; i < p.size; i ++ ) put( p.matrix, i, 0, 0, 0, 0, 0 ); }
+	coins.near.used.fill( 1, 0, POPS );						// the first ones are for coins being taken
+	coins.popAge.fill( 9 );
+	coins.drawnCount = 0;
+
+}
+
+export function popCoin( coins, x, y, z ) {
+
+	const i = coins.nextPop ++ % POPS;
+	coins.popX[ i ] = x; coins.popY[ i ] = y; coins.popZ[ i ] = z; coins.popAge[ i ] = 0;
+
+}
+
+/** Matrix number i: upright, turned by `angle` round its middle at x, y, z. */
+function put( m, i, x, y, z, angle, size ) {
+
+	const c = Math.cos( angle ) * size, s = Math.sin( angle ) * size, o = i * 16;
+	m[ o ] = c; m[ o + 1 ] = 0; m[ o + 2 ] = - s; m[ o + 3 ] = 0;
+	m[ o + 4 ] = 0; m[ o + 5 ] = size; m[ o + 6 ] = 0; m[ o + 7 ] = 0;
+	m[ o + 8 ] = s; m[ o + 9 ] = 0; m[ o + 10 ] = c; m[ o + 11 ] = 0;
+	m[ o + 12 ] = x; m[ o + 13 ] = y; m[ o + 14 ] = z; m[ o + 15 ] = 1;
+
+}
+
+/** The place of coin i, a new one if it has none; -1 when all are taken. */
+function placeOf( { used, at }, i ) {
+
+	if ( at[ i ] < 0 ) { const k = used.indexOf( 0 ); if ( k >= 0 ) { used[ k ] = 1; at[ i ] = k; } }
+	return at[ i ];
+
+}
+
+function giveBack( { matrix, used, at }, i ) { const k = at[ i ]; if ( k >= 0 ) { put( matrix, k, 0, 0, 0, 0, 0 ); used[ k ] = 0; at[ i ] = - 1; } }
+
+function finish( { mesh, used, hidden } ) {
+
+	mesh.count = used.lastIndexOf( 1 ) + 1;
+	mesh.visible = mesh.count > 0 && ! hidden;
+	mesh.instanceMatrix.needsUpdate = true;
+
+}
+
+/** s: metres run; time: seconds on the clock; dt: since the last picture. */
+export function updateCoins( coins, gd, s, shift, time, dt ) {
+
+	const { far, near, shade, drawn, popX, popY, popZ, popAge } = coins, { coinLive, coinCount, coinState, coinX, coinY, coinZ } = gd;
+	for ( let j = 0; j < coins.drawnCount; j ++ ) { const i = drawn[ j ]; if ( coinState[ i ] === COIN.NONE || - coinZ[ i ] - s > FAR ) { giveBack( far, i ); giveBack( near, i ); giveBack( shade, i ); } }
+	let n = 0;
+	for ( let j = 0; j < coinCount; j ++ ) {
+
+		const i = coinLive[ j ], d = - coinZ[ i ] - s;
+		if ( d > FAR ) continue;
+		drawn[ n ++ ] = i;
+		// Each a little behind the one before it, so that a wave runs along the trail.
+		const x = coinX[ i ], y = coinY[ i ], z = coinZ[ i ] + shift, angle = time * 3.0 + coinZ[ i ] * .16, size = Math.min( 1, ( FAR - d ) / GROW ), full = d < NEAR && near.at[ i ] >= 0;
+		// It takes its new place, too small to see, a little before it is shown there: then its motion is known when it matters.
+		const a = placeOf( far, i ), b = d < NEAR + 2 ? placeOf( near, i ) : - 1, c = d < SHADE ? placeOf( shade, i ) : - 1;
+		if ( a >= 0 ) put( far.matrix, a, x, y, z, angle, full ? NIL : size );
+		if ( b >= 0 ) put( near.matrix, b, x, y, z, angle, full ? 1 : NIL );
+		if ( c >= 0 ) put( shade.matrix, c, x, y, z, angle, 1 );
 
 	}
+	coins.drawnCount = n;
+	for ( let i = 0; i < POPS; i ++ ) {
 
-	clear() {
-
-		for ( const p of this.all ) p.clear();
-		this.near.used.fill( 1, 0, POPS );						// the first ones are for coins being taken
-		this.pops.fill( 9 );
-
-	}
-
-	pop( x, y, z ) { this.pops.set( [ x, y, z, 0 ], this.nextPop ++ % POPS * 4 ); }
-
-	/** s: metres run; time: seconds on the clock; dt: since the last picture. */
-	update( course, s, shift, time, dt ) {
-
-		const { far, near, shade } = this;
-		for ( let i = 0; i < COINS; i ++ ) {
-
-			const d = - course.cz[ i ] - s;
-			if ( course.cs[ i ] === COIN.NONE || d > FAR ) { for ( const p of this.all ) p.drop( i ); continue; }
-			// Each a little behind the one before it, so that a wave runs along the trail.
-			_p.set( course.cx[ i ], course.cy[ i ], course.cz[ i ] + shift );
-			_q.setFromAxisAngle( UP, time * 3.0 + course.cz[ i ] * .16 );
-			const size = Math.min( 1, ( FAR - d ) / GROW ), full = d < NEAR && near.at[ i ] >= 0;
-			// It takes its new place, too small to see, a little before it is shown there: then its motion is known when it matters.
-			let k = far.of( i );
-			if ( k >= 0 ) far.mesh.setMatrixAt( k, _m.compose( _p, _q, _s.setScalar( full ? NIL : size ) ) );
-			if ( d < NEAR + 2 && ( k = near.of( i ) ) >= 0 ) near.mesh.setMatrixAt( k, _m.compose( _p, _q, _s.setScalar( full ? 1 : NIL ) ) );
-			if ( d < SHADE && ( k = shade.of( i ) ) >= 0 ) shade.mesh.setMatrixAt( k, _m.compose( _p, _q, _s.setScalar( 1 ) ) );
-
-		}
-		const P = this.pops;
-		for ( let i = 0; i < POPS; i ++ ) {
-
-			if ( P[ i * 4 + 3 ] > POP + .1 ) continue;
-			const t = P[ i * 4 + 3 ] += dt, u = Math.min( 1, t / POP );
-			// Carried along with the runner while it goes.
-			P[ i * 4 + 2 ] = Math.min( P[ i * 4 + 2 ], - s - .35 );
-			near.mesh.setMatrixAt( i, u >= 1 ? _m.makeScale( 0, 0, 0 ) : _m.compose( _p.set( P[ i * 4 ], P[ i * 4 + 1 ] + .75 * u * ( 2 - u ), P[ i * 4 + 2 ] + shift ), _q.setFromAxisAngle( UP, t * 26 ), _s.setScalar( ( 1 - u * u ) * .85 ) ) );
-
-		}
-		for ( const p of this.all ) p.done();
+		if ( popAge[ i ] > POP + .1 ) continue;
+		const t = popAge[ i ] += dt, u = Math.min( 1, t / POP );
+		// Carried along with the runner while it goes.
+		popZ[ i ] = Math.min( popZ[ i ], - s - .35 );
+		put( near.matrix, i, popX[ i ], popY[ i ] + .75 * u * ( 2 - u ), popZ[ i ] + shift, t * 26, ( 1 - u * u ) * .85 );
 
 	}
+	finish( far ); finish( near ); finish( shade );
 
 }

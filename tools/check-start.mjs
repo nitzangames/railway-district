@@ -12,7 +12,7 @@ await p.waitForFunction( () => ! document.querySelector( '.loading' ) || getComp
 await new Promise( ( r ) => setTimeout( r, 1500 ) );
 const shown = Date.now() - t0;
 await p.keyboard.press( 'Space' );
-const r = await p.evaluate( ( secs ) => new Promise( ( done ) => { const out = [], t0 = performance.now(); let last = t0, n = 0, trip = false; const f = ( t ) => { n ++; if ( t - last > 40 ) out.push( `${( ( t - t0 ) / 1000 ).toFixed( 2 )} s: ${( t - last ).toFixed( 0 )} ms` ); last = t; if ( ! trip && t - t0 > secs * 500 ) { trip = true; app.game.trip(); } if ( t - t0 < secs * 1000 ) requestAnimationFrame( f ); else done( { n, out } ); }; requestAnimationFrame( f ); } ), + opt.seconds || 8 );
+const r = await p.evaluate( ( secs ) => new Promise( ( done ) => { const out = [], t0 = performance.now(); let last = t0, n = 0, trip = false; const f = ( t ) => { n ++; if ( t - last > 40 ) out.push( `${( ( t - t0 ) / 1000 ).toFixed( 2 )} s: ${( t - last ).toFixed( 0 )} ms` ); last = t; if ( ! trip && t - t0 > secs * 500 ) { trip = true; app.trip(); } if ( t - t0 < secs * 1000 ) requestAnimationFrame( f ); else done( { n, out } ); }; requestAnimationFrame( f ); } ), + opt.seconds || 8 );
 console.log( `ready ${( ready / 1000 ).toFixed( 1 )} s, playable ${( shown / 1000 ).toFixed( 1 )} s; ${r.n} frames, ${r.out.length} of them later than 40 ms: ${r.out.slice( 0, 14 ).join( ', ' )}` );
 if ( bad.length ) console.log( bad.slice( 0, 6 ).join( '\n' ) );
 await b.close();

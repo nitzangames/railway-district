@@ -1,50 +1,68 @@
-// Keys, swipes and gamepads become the same five commands.
-import { KEY } from '../sim/game.js';
+// Board: keys, swipes and gamepads become the same few commands. They are only written down here, in order; the game asks for them once per frame.
+import { KEY } from '../sim/gameData.js';
 
-const KEYS = { ArrowLeft: KEY.LEFT, KeyA: KEY.LEFT, ArrowRight: KEY.RIGHT, KeyD: KEY.RIGHT, ArrowUp: KEY.UP, KeyW: KEY.UP, Space: KEY.UP, ArrowDown: KEY.DOWN, KeyS: KEY.DOWN };
-const GO = [ 'Space', 'Enter', 'ArrowUp', 'KeyW' ];
+/** A command is one of KEY, or GO (start, again, carry on), or both: then the key counts if there was nothing to start. TAP: a GO that may become a swipe. */
+export const GO = 8, PAUSE = 16, TAP = 32, ANY_KEY = 7;
+const KEYS = { ArrowLeft: KEY.LEFT, KeyA: KEY.LEFT, ArrowRight: KEY.RIGHT, KeyD: KEY.RIGHT, ArrowUp: KEY.UP | GO, KeyW: KEY.UP | GO, Space: KEY.UP | GO, ArrowDown: KEY.DOWN, KeyS: KEY.DOWN, Enter: GO, Escape: PAUSE, KeyP: PAUSE };
+const MOST = 16, SWIPE = 28;		// commands per frame; pixels
+/** Gamepad: a bit for each command, and what it stands for. */
+const PAD = [ KEY.LEFT, KEY.RIGHT, KEY.UP | GO, KEY.DOWN, PAUSE ];
 
-/** on: { move( KEY ), go(), pause() }. go: start, again, carry on; it returns true if the key meant that. */
-export function createInput( on ) {
+export function createInput() {
 
+	const input = {
+		commands: new Uint8Array( MOST ), count: 0,
+		swiping: false, fromX: 0, fromY: 0,
+		pads: 0, held: 0							// gamepads there are, and which of the bits above were down last time
+	};
 	addEventListener( 'keydown', ( e ) => {
 
-		if ( e.repeat || e.ctrlKey || e.altKey || e.metaKey ) return;
-		if ( e.code === 'Escape' || e.code === 'KeyP' ) { on.pause(); return e.preventDefault(); }
-		if ( e.code in KEYS || e.code === 'Enter' ) e.preventDefault();
-		if ( GO.includes( e.code ) && on.go() ) return;
-		if ( e.code in KEYS ) on.move( KEYS[ e.code ] );
+		const c = KEYS[ e.code ];
+		if ( ! c || e.repeat || e.ctrlKey || e.altKey || e.metaKey ) return;
+		e.preventDefault();
+		stage( input, c );
 
 	} );
-	let from = null;
-	addEventListener( 'pointerdown', ( e ) => { if ( e.target.closest?.( 'button, a' ) ) return; from = on.go() ? null : [ e.clientX, e.clientY ]; } );
+	addEventListener( 'pointerdown', ( e ) => {
+
+		if ( e.target.closest?.( 'button, a' ) ) return;
+		input.swiping = true; input.fromX = e.clientX; input.fromY = e.clientY;
+		stage( input, GO | TAP );
+
+	} );
 	addEventListener( 'pointermove', ( e ) => {
 
-		if ( ! from ) return;
-		const dx = e.clientX - from[ 0 ], dy = e.clientY - from[ 1 ];
-		if ( Math.max( Math.abs( dx ), Math.abs( dy ) ) < 28 ) return;
-		from = null;
-		on.move( Math.abs( dx ) > Math.abs( dy ) ? ( dx < 0 ? KEY.LEFT : KEY.RIGHT ) : dy < 0 ? KEY.UP : KEY.DOWN );
+		const dx = e.clientX - input.fromX, dy = e.clientY - input.fromY, across = Math.abs( dx ) > Math.abs( dy );
+		if ( ! input.swiping || Math.max( Math.abs( dx ), Math.abs( dy ) ) < SWIPE ) return;
+		input.swiping = false;
+		stage( input, across ? ( dx < 0 ? KEY.LEFT : KEY.RIGHT ) : dy < 0 ? KEY.UP : KEY.DOWN );
 
 	} );
-	addEventListener( 'pointerup', () => { from = null; } );
+	addEventListener( 'pointerup', () => { input.swiping = false; } );
+	addEventListener( 'gamepadconnected', () => { input.pads ++; } );
+	addEventListener( 'gamepaddisconnected', () => { input.pads --; } );
+	return input;
 
-	const held = {};
-	/** Once per frame: gamepads have to be asked. */
-	return function poll() {
+}
 
-		const pad = navigator.getGamepads?.().find( ( p ) => p?.connected );
-		if ( ! pad ) return;
-		const b = ( i ) => pad.buttons[ i ]?.pressed, [ x = 0, y = 0 ] = pad.axes;
-		const now = { left: b( 14 ) || x < - .55, right: b( 15 ) || x > .55, up: b( 12 ) || b( 0 ) || y < - .65, down: b( 13 ) || b( 1 ) || y > .65, menu: b( 9 ) };
-		const hit = ( k ) => now[ k ] && ! held[ k ];
-		if ( hit( 'menu' ) ) on.pause();
-		if ( hit( 'up' ) && ! on.go() ) on.move( KEY.UP );
-		if ( hit( 'left' ) ) on.move( KEY.LEFT );
-		if ( hit( 'right' ) ) on.move( KEY.RIGHT );
-		if ( hit( 'down' ) ) on.move( KEY.DOWN );
-		Object.assign( held, now );
+function stage( input, c ) { if ( input.count < MOST ) input.commands[ input.count ++ ] = c; }
 
-	};
+/** Gamepads do not call: they have to be asked. Once per frame, before the commands are read. */
+export function pollPads( input ) {
+
+	if ( input.pads < 1 ) return;
+	const pads = navigator.getGamepads();
+	let now = 0;
+	for ( let i = 0; i < pads.length; i ++ ) {
+
+		const p = pads[ i ];
+		if ( ! p?.connected ) continue;
+		const b = p.buttons, x = p.axes[ 0 ] ?? 0, y = p.axes[ 1 ] ?? 0;
+		now |= ( b[ 14 ]?.pressed || x < - .55 ? 1 : 0 ) | ( b[ 15 ]?.pressed || x > .55 ? 2 : 0 ) | ( b[ 12 ]?.pressed || b[ 0 ]?.pressed || y < - .65 ? 4 : 0 ) | ( b[ 13 ]?.pressed || b[ 1 ]?.pressed || y > .65 ? 8 : 0 ) | ( b[ 9 ]?.pressed ? 16 : 0 );
+
+	}
+	const hit = now & ~ input.held;
+	for ( let k = 0; k < PAD.length; k ++ ) if ( hit & 1 << k ) stage( input, PAD[ k ] );
+	input.held = now;
 
 }

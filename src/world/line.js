@@ -1,7 +1,9 @@
 // The endless line: one block of world for each kind of stretch, put down ahead of the runner and picked up again behind them.
 // Nothing is created or freed while running; a stretch that comes round again is the same block somewhere else.
-import { LENGTH, KINDS, buildSegment, buildSkyline } from './segments.js';
+import { buildSegment, buildSkyline } from './segments.js';
 import { LODS } from './layout.js';
+import { STRETCH, STRETCHES } from '../sim/balance.js';
+import { stretchAt } from '../sim/routeLogic.js';
 
 export const SLOTS = 6;
 const BEHIND = 1;
@@ -11,66 +13,58 @@ const FAR = 72;
  *  repeats of every ground texture laid out in world coordinates. */
 export const REBASE = 1800;
 
-export class Line {
+/** blocks: one for each kind of stretch, by its number. from: the first stretch that is down. shift: drawn z = z along the line + shift. */
+export function createLine( { world, gi, renderer } ) {
 
-	constructor( { world, gi, renderer }, route ) {
+	const line = { world, gi, renderer, blocks: STRETCHES.map( ( k ) => world.add( buildSegment( k ), LODS, { far: FAR } ) ), sky: world.add( buildSkyline(), LODS, { moving: true, shadow: false, always: true } ), from: - 99, shift: 0 };
+	resetLine( line );
+	return line;
 
-		this.world = world;
-		this.gi = gi;
-		this.renderer = renderer;
-		this.route = route;
-		this.blocks = Object.fromEntries( KINDS.map( ( k ) => [ k, world.add( buildSegment( k ), LODS, { far: FAR } ) ] ) );
-		this.sky = world.add( buildSkyline(), LODS, { moving: true, shadow: false, always: true } );
-		this.reset();
+}
 
-	}
+/** Back to the start. */
+export function resetLine( line ) {
 
-	/** Back to the start, or to a new route. */
-	reset( route = this.route ) {
+	line.from = - 99;
+	line.shift = 0;
+	line.gi.uMin.value.z = 0;
+	for ( let k = 0; k < line.blocks.length; k ++ ) line.world.show( line.blocks[ k ], false );
 
-		this.route = route;
-		this.from = - 99;
-		this.shift = 0;		// drawn z = z along the line + shift
-		this.gi.uMin.value.z = 0;
-		for ( const k of KINDS ) this.world.show( this.blocks[ k ], false );
+}
 
-	}
+/** Put down stretch n. */
+function putDown( line, gd, n, first ) {
 
-	/** Put down stretch n. */
-	place( n, first ) {
+	const kind = stretchAt( gd, n ), b = line.blocks[ kind ];
+	line.world.move( b, 0, 0, line.shift - n * STRETCH );
+	line.world.show( b, true );
+	line.gi.data.place( n, STRETCHES[ kind ], first ? null : STRETCHES[ stretchAt( gd, n - 1 ) ], line.renderer );
 
-		const kind = this.route.at( n ), b = this.blocks[ kind ];
-		this.world.move( b, 0, 0, this.shift - n * LENGTH );
-		this.world.show( b, true );
-		this.gi.data.place( n, kind, first ? null : this.route.at( n - 1 ), this.renderer );
+}
 
-	}
+/** z: where the runner is along the line (falling). True when the drawn world has jumped and history on screen is worthless. */
+export function updateLine( line, gd, z, cameraZ ) {
 
-	/** z: where the runner is along the line (falling). True when the drawn world has jumped and history on screen is worthless. */
-	update( z, cameraZ ) {
+	const n = Math.max( 0, Math.floor( - z / STRETCH ) - BEHIND );
+	let jumped = false;
+	if ( n !== line.from ) {
 
-		const n = Math.max( 0, Math.floor( - z / LENGTH ) - BEHIND );
-		let jumped = false;
-		if ( n !== this.from ) {
+		const old = line.from, fresh = n - old >= SLOTS || n < old;
+		if ( - z + line.shift * - 1 >= REBASE + STRETCH * 2 ) {
 
-			const old = this.from, fresh = n - old >= SLOTS || n < old;
-			if ( - z + this.shift * - 1 >= REBASE + LENGTH * 2 ) {
-
-				this.shift = Math.floor( ( - z - LENGTH ) / REBASE ) * REBASE;
-				this.gi.uMin.value.z = this.shift % ( LENGTH * SLOTS );
-				for ( let i = Math.max( old, n ); i < old + SLOTS; i ++ ) this.world.move( this.blocks[ this.route.at( i ) ], 0, 0, this.shift - i * LENGTH );
-				jumped = true;
-
-			}
-			if ( fresh ) for ( const k of KINDS ) this.world.show( this.blocks[ k ], false );
-			else for ( let i = old; i < n; i ++ ) this.world.show( this.blocks[ this.route.at( i ) ], false );
-			for ( let i = fresh ? n : old + SLOTS; i < n + SLOTS; i ++ ) this.place( i, i === 0 || ( fresh && i === n ) );
-			this.from = n;
+			line.shift = Math.floor( ( - z - STRETCH ) / REBASE ) * REBASE;
+			line.gi.uMin.value.z = line.shift % ( STRETCH * SLOTS );
+			for ( let i = Math.max( old, n ); i < old + SLOTS; i ++ ) line.world.move( line.blocks[ stretchAt( gd, i ) ], 0, 0, line.shift - i * STRETCH );
+			jumped = true;
 
 		}
-		this.world.move( this.sky, 0, 0, cameraZ );
-		return jumped;
+		if ( fresh ) for ( let k = 0; k < line.blocks.length; k ++ ) line.world.show( line.blocks[ k ], false );
+		else for ( let i = old; i < n; i ++ ) line.world.show( line.blocks[ stretchAt( gd, i ) ], false );
+		for ( let i = fresh ? n : old + SLOTS; i < n + SLOTS; i ++ ) putDown( line, gd, i, i === 0 || ( fresh && i === n ) );
+		line.from = n;
 
 	}
+	line.world.move( line.sky, 0, 0, cameraZ );
+	return jumped;
 
 }

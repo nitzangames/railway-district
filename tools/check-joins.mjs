@@ -1,8 +1,9 @@
 // Do buildings of neighbouring stretches stand inside each other? Looks at every join the route can make. node tools/check-joins.mjs
 import { KINDS, LENGTH, buildSegment } from '../src/world/segments.js';
-import { Route } from '../src/sim/route.js';
-const WIDE = [ 21, 18, 16, 24, 26, 22, 19, 22 ], DEEP = [ 15, 16, 13, 16, 24, 18, 14, 15 ], joins = new Set();
-for ( let seed = 1; seed <= 400; seed ++ ) { const r = new Route( seed ); for ( let n = 0; n < 40; n ++ ) joins.add( r.at( n ) + '>' + r.at( n + 1 ) ); }
+import { allocateGameData } from '../src/sim/gameData.js';
+import { startRoute, stretchAt } from '../src/sim/routeLogic.js';
+const WIDE = [ 21, 18, 16, 24, 26, 22, 19, 22 ], DEEP = [ 15, 16, 13, 16, 24, 18, 14, 15 ], joins = new Set(), gd = allocateGameData();
+for ( let seed = 1; seed <= 400; seed ++ ) { startRoute( gd, seed ); for ( let n = 0; n < 40; n ++ ) joins.add( KINDS[ stretchAt( gd, n ) ] + '>' + KINDS[ stretchAt( gd, n + 1 ) ] ); }
 /** Footprint of a building that faces the line, as [ x0, x1, z0, z1 ]; its front stands where it is placed. */
 const plan = ( kind, dz ) => buildSegment( kind ).filter( ( o ) => /^city\d$/.test( o.a ) ).map( ( o ) => { const i = + o.a[ 4 ], k = o.k ?? 1, s = Math.sign( o.p[ 0 ] ), x = Math.abs( o.p[ 0 ] ); return { a: o.a, z: o.p[ 2 ], s, x0: x, x1: x + DEEP[ i ] * k, z0: o.p[ 2 ] - WIDE[ i ] * k / 2 + dz, z1: o.p[ 2 ] + WIDE[ i ] * k / 2 + dz }; } );
 let bad = 0;

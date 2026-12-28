@@ -18,21 +18,21 @@ const open = async ( path ) => {
 };
 try {
 
-	const p = await open( 'character.html' ), act = () => p.evaluate( () => app.runner.s[ app.R.ACT ] ), z = () => p.evaluate( () => app.runner.s[ app.R.Z ] );
+	const p = await open( 'character.html' ), act = () => p.evaluate( () => app.body.act[ 0 ] ), z = () => p.evaluate( () => app.body.z[ 0 ] );
 	const press = ( t ) => p.evaluate( ( t ) => { const e = [ ...document.querySelectorAll( 'aside button, #bar button' ) ].find( ( e ) => e.firstChild?.textContent === t ); if ( ! e ) throw new Error( 'no button ' + t ); e.click(); }, t );
 	await press( 'Run' );
 	await wait( 1500 );
 	if ( ! ( await z() < - 3 ) ) errs.push( 'the runner does not run' );
 	for ( const [ key, want ] of [ [ 'Space', 1 ], [ 'KeyS', 2 ], [ 'KeyV', 3 ], [ 'KeyX', 4 ], [ 'KeyF', 5 ] ] ) {
 
-		await p.waitForFunction( () => app.runner.s[ app.R.ACT ] === 0, { timeout: 8000 } );
+		await p.waitForFunction( () => app.body.act[ 0 ] === 0, { timeout: 8000 } );
 		await p.keyboard.press( key );
-		await p.waitForFunction( ( w ) => app.runner.s[ app.R.ACT ] === w, { timeout: 1500, polling: 'raf' }, want ).catch( async () => errs.push( `${key}: action ${await act()} instead of ${want}` ) );
+		await p.waitForFunction( ( w ) => app.body.act[ 0 ] === w, { timeout: 1500, polling: 'raf' }, want ).catch( async () => errs.push( `${key}: action ${await act()} instead of ${want}` ) );
 
 	}
-	await p.waitForFunction( () => app.runner.s[ app.R.ACT ] === app.ACT.DOWN, { timeout: 8000 } );
+	await p.waitForFunction( () => app.body.act[ 0 ] === app.ACT.DOWN, { timeout: 8000 } );
 	await p.keyboard.press( 'KeyF' );
-	await p.waitForFunction( () => app.runner.s[ app.R.ACT ] === 0, { timeout: 8000 } ).catch( () => errs.push( 'the runner does not get up' ) );
+	await p.waitForFunction( () => app.body.act[ 0 ] === 0, { timeout: 8000 } ).catch( () => errs.push( 'the runner does not get up' ) );
 	for ( let i = 1; i <= 8; i ++ ) { await p.keyboard.press( 'Digit' + i ); await wait( 120 ); }
 	await press( 'Harbour blue' ).catch( ( e ) => errs.push( e.message ) );
 	await press( 'Dark' ).catch( ( e ) => errs.push( e.message ) );
@@ -46,7 +46,7 @@ try {
 	console.log( 'studio: now', await p.evaluate( () => app.person.rig.count + ' bones, ' + document.querySelector( 'aside .seg [aria-pressed=true]' ).textContent ), errs.length ? '' : 'ok' );
 	await p.close();
 
-	const g = await open( 'scene.html#runner' ), on = () => g.evaluate( () => [ app.ride.on, app.ride.runner?.s[ 2 ] ?? null, ...app.camera.position.toArray() ].map( ( v ) => typeof v === 'number' ? + v.toFixed( 1 ) : v ) );
+	const g = await open( 'scene.html#runner' ), on = () => g.evaluate( () => [ app.ride.on, app.ride.body?.z[ 0 ] ?? null, ...app.camera.position.toArray() ].map( ( v ) => typeof v === 'number' ? + v.toFixed( 1 ) : v ) );
 	await wait( 5000 );
 	const a = await on();
 	if ( ! a[ 0 ] || ! ( a[ 1 ] < 5 ) ) errs.push( 'the runner on the platform did not start: ' + a );

@@ -26,7 +26,7 @@ try {
 
 			const t = [], end = performance.now() + seconds * 1000;
 			let last = 0;
-			requestAnimationFrame( function f( now ) { if ( last ) t.push( now - last ); last = now; if ( performance.now() < end ) requestAnimationFrame( f ); else done( { t, far: app.game.distance, state: app.game.state } ); } );
+			requestAnimationFrame( function f( now ) { if ( last ) t.push( now - last ); last = now; if ( performance.now() < end ) requestAnimationFrame( f ); else done( { t, far: app.distance(), state: app.gd.state } ); } );
 
 		} ), + opt.seconds || 20 );
 		const s = v.t.slice().sort( ( a, b ) => a - b ), at = ( p ) => s[ Math.floor( ( s.length - 1 ) * p ) ].toFixed( 1 );
@@ -39,7 +39,7 @@ try {
 	await page.evaluate( async ( from, seed ) => {
 
 		app.setCamera( `run:${from},${seed}` );
-		if ( app.game.state === 0 ) { app.go(); app.play( ( await import( '/src/sim/pilot.js' ) ).pilot ); }
+		if ( app.gd.state === 0 ) { app.go(); app.play( ( await import( '/src/sim/pilot.js' ) ).pilot ); }
 		await app.frames( 60 );
 
 	}, + opt.from || 0, + opt.seed || 3 );
@@ -47,18 +47,18 @@ try {
 	const r = await page.evaluate( async ( seconds ) => {
 
 		const q = app.renderer.backend.device.queue, out = [], end = performance.now() + seconds * 1000;
-		while ( performance.now() < end && app.game.state === 1 ) {
+		while ( performance.now() < end && app.gd.state === 1 ) {
 
 			const from = app.line.from, a = performance.now();
 			app.frame( 1 / 60 );
 			const b = performance.now();
 			await q.onSubmittedWorkDone();
 			const c = performance.now();
-			out.push( [ b - a, c - a, app.game.distance, app.line.from !== from ? 1 : 0, app.renderer.info.render.drawCalls, app.renderer.info.render.triangles ] );
+			out.push( [ b - a, c - a, app.distance(), app.line.from !== from ? 1 : 0, app.renderer.info.render.drawCalls, app.renderer.info.render.triangles ] );
 			await new Promise( ( f ) => { const m = new MessageChannel(); m.port1.onmessage = f; m.port2.postMessage( 0 ); } );
 
 		}
-		return { out, over: app.game.state, kinds: Array.from( { length: 40 }, ( _, i ) => app.game.route.at( i ) ) };
+		return { out, over: app.gd.state, kinds: Array.from( { length: 40 }, ( _, i ) => app.stretch( i ) ) };
 
 	}, + opt.seconds || 20 );
 	if ( cdp ) {
