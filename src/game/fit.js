@@ -1,0 +1,47 @@
+// Picture size for slower graphics cards: when frames keep coming late, the scene is drawn smaller and stretched to the window.
+const MOST = 2560 * 1440, LEAST = .5, STEP = .8, SLOW = 1 / 38, REST = .5, WATCH = 1.6;
+
+/** resize: called when size() has changed. */
+export function createFit( resize ) {
+
+	let share = 1, before = 0, sum = 0, n = 0, rest = REST, gaps = 0, done = false;
+	const start = () => { sum = n = 0; rest = REST; };	// the first moments of a new size do not count
+	return {
+		get share() { return share; },
+		size() {
+
+			const k = share * Math.min( 1, Math.sqrt( MOST / ( innerWidth * innerHeight ) ) );
+			return [ innerWidth, innerHeight ].map( ( v ) => Math.max( 64, Math.round( v * k ) ) );
+
+		},
+		/** The window has changed: judge afresh. */
+		again() { done = false; before = 0; start(); },
+		frame( dt ) {
+
+			if ( done ) return;
+			// A gap this long is another tab or a dragged window, unless there is one after another.
+			gaps = dt >= .1 ? gaps + 1 : 0;
+			if ( gaps && gaps < 4 ) return;
+			if ( rest > 0 ) { rest -= dt; return; }
+			sum += dt;
+			n ++;
+			if ( sum < WATCH ) return;
+			const mean = sum / n;
+			start();
+			if ( before && mean > before * .93 ) {
+
+				// Drawing less did not help, so something else is the limit. Take the sharper picture.
+				share /= STEP;
+				done = true;
+				return resize();
+
+			}
+			if ( mean < SLOW || share * STEP < LEAST ) { before = 0; return; }
+			before = mean;
+			share *= STEP;
+			resize();
+
+		}
+	};
+
+}

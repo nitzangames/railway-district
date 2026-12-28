@@ -1,0 +1,16 @@
+{
+  "$schema": "https://cdn.playharmony.ai/hm/schemas/v1/manifest.schema.json",
+  "schema_version": 1,
+  "game_id": "1473e03f-3218-491b-a1d0-d924626825e8",
+  "title": "Railway District",
+  "description": "Run for it through an industrial railway yard at the edge of the city. Sprint up ramps, leap from train roof to train roof, slide under barriers and follow the coin trails. Grab a magnet, spring boots or double points, and see how far you get. Clip something twice in quick succession and the run is over.\n\nArrow keys or WASD to change track, jump and slide. Space starts the run and jumps, Escape pauses. Controllers work too.\n\nThe whole world is generated from code and drawn with WebGPU. You need a computer with a recent graphics card and a current version of Chrome or Edge. The first visit downloads about 155 MB.",
+  "build": "./dist/web",
+  "tags": [ "genre.arcade", "genre.action" ],
+  "platforms": { "pc": "supported", "mobile": "not_supported", "controller": "supported" },
+  "multiplayer_modes": [ "single_player" ],
+  "features": [],
+  "media": {
+    "thumbnail": "release/cover.png",
+    "screenshots": [ "release/roofs.jpg", "release/oncoming-train.jpg", "release/under-the-bridge.jpg", "release/coin-trail.jpg", "release/ironworks.jpg" ]
+  }
+}

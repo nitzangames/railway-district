@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Railway District</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0a09;overflow:hidden}
+canvas{display:block;width:100%!important;height:100%!important}
+#loading{position:fixed;inset:0;z-index:10;display:grid;place-content:center;gap:26px;justify-items:center;background:#0b0a09;color:#d9d2c7;font:14px/1.5 system-ui,sans-serif;transition:opacity .8s}
+#loading.gone{opacity:0;pointer-events:none}
+#loading h1{margin:0;font-weight:600;font-size:clamp(20px,2.4vw,34px);letter-spacing:.32em;text-indent:.32em;text-transform:uppercase}
+#loading p{margin:0;min-height:1.5em;max-width:56ch;text-align:center;color:#a39a8d}
+/* A length of track, laid from left to right. */
+#loading [role=progressbar]{width:min(520px,76vw);height:22px;overflow:hidden;background:repeating-linear-gradient(90deg,#1d1a17 0 7px,#0000 7px 20px)}
+#loading [role=progressbar] div{height:100%;overflow:hidden;will-change:transform;transition:transform .25s linear;transform:translateX(-100%)}
+#loading [role=progressbar] div div{overflow:visible;transform:translateX(100%);background:linear-gradient(#0000 4px,#cfc8bc 4px 6px,#0000 6px 16px,#cfc8bc 16px 18px,#0000 18px),repeating-linear-gradient(90deg,#7a5b3e 0 7px,#0000 7px 20px)}
+#loading.failed [role=progressbar]{visibility:hidden}
+#loading.failed p{color:#f0b49a}
+.hud{position:fixed;inset:0;z-index:5;pointer-events:none;color:#efe9df;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 1px 12px #000a,0 0 2px #0008}
+.hud .top{position:absolute;inset:26px 34px auto;display:flex;justify-content:space-between;transition:opacity .4s}
+.hud .top b{font-weight:600;font-size:34px;line-height:1;letter-spacing:.01em}
+.hud .times{margin-left:.5em;font-size:22px;font-weight:600;color:#f4bd76}
+.hud .coins{display:flex;align-items:center;gap:11px}
+.hud .coins i{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle,#0000 0 17%,#8a5a12 18% 22%,#f0b43c 24% 62%,#b87a1c 66%,#ffd878 72% 90%,#a86c14 100%)}
+.hud .coins.on i{animation:coin .16s ease-out}
+@keyframes coin{0%{transform:scale(1.32)}100%{transform:none}}
+.hud .powers{position:absolute;left:0;right:0;top:22px;display:flex;justify-content:center;gap:22px;transition:opacity .4s}
+.hud .powers div{display:none;text-align:center}.hud .powers div.on{display:block;animation:power .22s ease-out}
+.hud .powers svg{display:block;width:clamp(76px,10.5vh,132px);margin:0 auto 4px;filter:drop-shadow(0 2px 8px #0007)}
+.hud .powers .back{fill:#14110ed0;stroke:#efe9df30;stroke-width:7}
+.hud .powers .left{fill:none;stroke:#f4bd76;stroke-width:7;stroke-dasharray:1;transform:rotate(-90deg);transform-origin:center}
+.hud .powers span{font-weight:600;padding:1px 9px 2px;border-radius:9px;background:#14110eb8}
+.hud .powers .last .left{stroke:#ff6b45}
+.hud .powers .on.last{animation:last .4s linear infinite}
+.hud[data-mode=pause] .powers div{animation-play-state:paused!important}
+@keyframes power{0%{opacity:0;transform:scale(1.35)}100%{opacity:1;transform:none}}
+@keyframes last{0%,55%{opacity:1}56%,100%{opacity:.25}}
+.hud .note{position:absolute;left:0;right:0;top:24%;text-align:center;font-size:22px;font-weight:600;opacity:0}
+.hud .note.on{animation:note .9s ease-out}
+.hud .note.shout{font-size:30px;font-style:italic}
+.hud .note.danger{font-size:24px;color:#ff8a70}
+.hud .note.shout.on,.hud .note.danger.on{animation-duration:1.7s}
+@keyframes note{0%{opacity:0;transform:translateY(10px)}15%,60%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-8px)}}
+.hud .panel{position:absolute;left:clamp(24px,7vw,120px);top:50%;transform:translateY(-50%);width:min(420px,84vw);opacity:0;transition:opacity .35s}
+.hud[data-mode=play] .panel{opacity:0}
+.hud:not([data-mode=play]) .panel{opacity:1}
+.hud[data-mode=title] .top,.hud[data-mode=title] .powers,.hud[data-mode=over] .top,.hud[data-mode=over] .powers{opacity:0}
+.hud::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0b0a09c4,#0b0a0966 34%,#0000 62%);opacity:0;transition:opacity .5s}
+.hud:not([data-mode=play])::before{opacity:1}
+.hud h1{margin:0 0 .5em;font-weight:600;font-size:clamp(26px,3vw,46px);line-height:1.15;letter-spacing:.2em;text-transform:uppercase}
+.hud h2{margin:0 0 .4em;font-weight:600;font-size:clamp(24px,2.4vw,36px);line-height:1.2}
+.hud .go{margin:0 0 26px;font-size:19px}
+.hud .best{margin:22px 0 0;color:#d8cfc2}
+.hud .sum{margin:0 0 14px;font-size:19px}
+.hud .sum b{font-size:46px;font-weight:600;line-height:1.1;margin-right:.1em}
+.hud table{border-collapse:collapse;margin:0 0 26px}
+.hud td{padding:3px 0;color:#d8cfc2}.hud td+td{padding-left:34px;text-align:right;color:#efe9df}
+.hud .board{position:absolute;right:clamp(24px,7vw,120px);top:50%;transform:translateY(-50%);width:min(360px,34vw);box-sizing:border-box;padding:18px 22px 20px;border-radius:12px;background:#0b0a09c4;opacity:0;visibility:hidden;transition:opacity .35s}
+.hud:not([data-mode=play]):not([data-mode=pause]) .board.on{opacity:1;visibility:visible}
+.hud h3{margin:0 0 10px;font-weight:600;font-size:19px}
+.hud .board table{width:100%;margin:0;table-layout:fixed}
+.hud .board p{margin:12px 0 0;color:#d8cfc2}.hud .board h3+p{margin-top:0}
+.hud .board td{padding:4px 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.hud .board td:first-child{width:3.4em;color:#a39a8d}.hud .board td:nth-child(2){text-align:left;padding-left:0;color:#efe9df}.hud .board td:last-child{width:5.6em;padding-left:10px}
+.hud .board .me td{color:#f4bd76;font-weight:600}
+.hud .board .gap td{border-top:1px solid #efe9df30}
+.hud dl{margin:0;display:grid;gap:7px}.hud dl div{display:grid;grid-template-columns:132px 1fr;align-items:center}
+.hud dt,.hud dd{margin:0;color:#d8cfc2}
+.hud kbd{display:inline-block;min-width:1.1em;padding:1px 7px;margin-right:4px;border:1px solid #efe9df80;border-radius:4px;font:inherit;font-size:.88em;text-align:center;color:#efe9df}
+@media (max-width:860px){.hud .board{top:auto;bottom:18px;left:24px;right:24px;width:auto;transform:none}.hud .board tr:nth-child(n+4):not(.me){display:none}.hud .panel{top:36%}}
+@media (max-width:700px){.hud .top{inset:16px 18px auto}.hud .top b{font-size:26px}.hud .powers{top:14px;gap:12px}.hud .powers svg{width:62px}}
+@media (prefers-reduced-motion:reduce){.hud *{animation-duration:.01s!important;transition:none!important}.hud .powers .on.last{animation:none!important}.hud .note.on{opacity:1}}
+</style>
+
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div id="loading"><h1>Railway District</h1><div role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div><div></div></div></div><p role="status">Starting</p></div>
+<script>/* The runner on the platform lives in the review scene. */ if ( location.hash === '#runner' ) location.replace( 'scene.html#runner' );</script>
+<script type="module" src="/src/game/main.js"></script>
+</body>
+</html>

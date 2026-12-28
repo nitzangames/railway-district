@@ -1,0 +1,96 @@
+// What is written over the picture. Plain page elements; text is only touched when it changes.
+import { POWERS } from '../sim/balance.js';
+
+const make = ( cls, html = '' ) => { const e = document.createElement( 'div' ); e.className = cls; e.innerHTML = html; return e; };
+/** Small pictures of the power-ups, in the colours of the things themselves, in a field of 100 by 100. */
+const ICONS = {
+	magnet: '<path d="M29 45a21 21 0 0 1 42 0v12H57V45a7 7 0 0 0-14 0v12H29z" fill="#c8352b"/><path d="M29 60h14v12H29zM57 60h14v12H57z" fill="#d9d5cc"/>',
+	spring_boots: '<path d="M27 31c4 3 10 3 13-1 5 7 13 11 24 12 7 1 10 4 10 9H26c-2-7-1-14 1-20z" fill="#2f9a4a"/><path d="M25 52h50v5H25z" fill="#efeae0"/><path d="M36 61l28 4-28 4 28 4-28 4" fill="none" stroke="#d9d5cc" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>',
+	double_badge: '<circle cx="50" cy="50" r="27" fill="#24409c" stroke="#efeae0" stroke-width="3"/><path d="M36 44c0-9 13-9 13-1 0 6-9 9-13 16h14M54 47l11 12M65 47L54 59" fill="none" stroke="#efeae0" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>'
+};
+/** Seconds before the end from which a timer warns. */
+const WARN = 2;
+const KEYS = '<dl><div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>change track</dd></div><div><dt><kbd>↑</kbd> or <kbd>Space</kbd></dt><dd>jump, vault; run up the ramps onto the trains</dd></div><div><dt><kbd>↓</kbd></dt><dd>slide; in the air, down at once</dd></div><div><dt><kbd>Esc</kbd></dt><dd>pause</dd></div></dl>';
+
+export function createHud() {
+
+	const root = make( 'hud' ), top = make( 'top', '<div class="score"><b></b><span class="times"></span></div><div class="coins"><i></i><b></b></div>' ), powers = make( 'powers', POWERS.map( ( p ) => `<div><svg viewBox="0 0 100 100"><circle class="back" cx="50" cy="50" r="44"/>${ICONS[ p.name ]}<circle class="left" cx="50" cy="50" r="44" pathLength="1"/></svg><span>${p.label}</span></div>` ).join( '' ) ), note = make( 'note' ), panel = make( 'panel' ), board = make( 'board' );
+	root.append( top, powers, note, panel, board );
+	document.body.append( root );
+	const score = top.querySelector( '.score b' ), times = top.querySelector( '.times' ), coins = top.querySelector( '.coins b' ), purse = top.querySelector( '.coins' ), bars = [ ...powers.children ].map( ( e ) => [ e, e.querySelector( '.left' ) ] );
+	const last = new Map(), set = ( el, t ) => { if ( last.get( el ) === t ) return false; last.set( el, t ); el.textContent = t; return true; };
+	let mode = '', timer = 0;
+	const hud = {
+		root,
+		/** mode: title, play, pause, over. d: numbers for the end of a run. */
+		show( m, d = {} ) {
+
+			if ( m === mode ) return;
+			mode = m;
+			root.dataset.mode = m;
+			if ( m === 'title' ) panel.innerHTML = `<h1>Railway District</h1><p class="go">Press <kbd>Space</kbd> to run</p>${KEYS}${d.best ? `<p class="best">Best run <b>${d.best.toLocaleString( 'en' )}</b> points${d.purse ? `, ${d.purse.toLocaleString( 'en' )} coins in all` : ''}</p>` : ''}`;
+			if ( m === 'pause' ) panel.innerHTML = `<h2>Paused</h2><p class="go">Press <kbd>Space</kbd> to carry on</p>${KEYS}`;
+			if ( m === 'over' ) panel.innerHTML = `<h2>${d.caught ? ( d.record ? 'Caught, but your best run yet' : 'Caught' ) : d.record ? 'Your best run yet' : 'End of the line'}</h2><p class="sum"><b>${d.score.toLocaleString( 'en' )}</b> points</p><table><tr><td>Coins</td><td>${d.coins.toLocaleString( 'en' )}</td></tr><tr><td>Distance</td><td>${d.distance.toLocaleString( 'en' )} m</td></tr><tr><td>Best run</td><td>${d.best.toLocaleString( 'en' )} points</td></tr><tr><td>Coins in all</td><td>${d.purse.toLocaleString( 'en' )}</td></tr></table><p class="go">Press <kbd>Space</kbd> to run again</p>`;
+
+		},
+		/**
+		 * The leaderboard beside the title and the end of a run. b: null takes it away, a string is a message, else what board.js hands over.
+		 * Names come from other people, so they are only ever written as text.
+		 */
+		board( b ) {
+
+			board.classList.toggle( 'on', !! b );
+			if ( ! b ) return;
+			board.innerHTML = '<h3>Leaderboard</h3>';
+			const line = ( text ) => { const p = document.createElement( 'p' ); p.textContent = text; board.append( p ); };
+			if ( typeof b === 'string' ) return line( b );
+			const list = document.createElement( 'table' );
+			let last = 0;
+			for ( const e of b.rows ) {
+
+				const tr = list.insertRow();
+				tr.className = ( e.me ? 'me' : '' ) + ( e.rank > last + 1 ? ' gap' : '' );
+				for ( const t of [ e.rank.toLocaleString( 'en' ), e.name, e.score.toLocaleString( 'en' ) ] ) tr.insertCell().textContent = t;
+				last = e.rank;
+
+			}
+			board.append( list );
+			if ( b.mine ) line( `Your best run is number ${b.mine.rank.toLocaleString( 'en' )} of ${b.total.toLocaleString( 'en' )}.` );
+
+		},
+		numbers( points, got, worth ) {
+
+			set( score, points.toLocaleString( 'en' ) );
+			set( times, worth > 1 ? '×' + worth : '' );
+			if ( set( coins, got.toLocaleString( 'en' ) ) && got ) { purse.classList.remove( 'on' ); void purse.offsetWidth; purse.classList.add( 'on' ); }
+
+		},
+		/** left: seconds of each power-up. */
+		powers( left ) {
+
+			bars.forEach( ( [ e, bar ], i ) => {
+
+				const on = left[ i ] > 0;
+				if ( last.get( e ) !== on ) last.set( e, on ), e.classList.toggle( 'on', on );
+				const last_ = on && left[ i ] < WARN;
+				if ( last.get( bar ) !== last_ ) last.set( bar, last_ ), e.classList.toggle( 'last', last_ );
+				if ( on ) bar.style.strokeDashoffset = ( 1 - left[ i ] / POWERS[ i ].time ).toFixed( 3 );
+
+			} );
+
+		},
+		/** tone: '', 'shout' for what somebody calls out, 'danger' for warnings; both stay a little longer. */
+		say( text, tone = '' ) {
+
+			note.textContent = text;
+			note.className = 'note ' + tone;
+			void note.offsetWidth;
+			note.classList.add( 'on' );
+			clearTimeout( timer );
+			timer = setTimeout( () => note.classList.remove( 'on' ), tone ? 1700 : 900 );
+
+		}
+	};
+	return hud;
+
+}

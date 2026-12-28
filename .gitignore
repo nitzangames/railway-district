@@ -1,0 +1,12 @@
+node_modules/
+/dist/
+/.tools/
+/shots/
+/.cache/
+__pycache__/
+*.blend1
+# Made from code: npm run setup
+/public/gen/
+/.web/
+# Finished films; tools/trailer makes them
+/trailer/

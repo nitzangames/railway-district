@@ -1,0 +1,180 @@
+# Railway District
+
+![The runner on the roof of a train in Railway District](release/roofs.jpg)
+
+An endless runner through an industrial railway district, drawn in real time in the browser with Three.js and WebGPU.
+Every mesh, texture, sky, movement and light value comes from code in this repository. There are no downloaded models, textures, photos or
+animations in it, and nothing from an AI image or model generator.
+
+**[Play it](https://nitzan.games/railway-district)** · **[Trailer, and every prompt behind it](https://nitzan.games/blog/railway-district)**
+
+The code was written with [Claude Code](https://claude.com/claude-code). The article shows the prompts and what went wrong along the way.
+
+## Get started
+
+The generated files are not in the repository: about 730 MB that your computer makes from the code. You need
+
+- Windows. It was only built and tested there; elsewhere, set `BLENDER` to the Blender program and `BLENDER_PY` to the Python in its folder, and expect a few rough edges.
+- [Node.js](https://nodejs.org) (built with version 26)
+- [Blender 5.3](https://www.blender.org/download/) in its usual folder
+- a recent graphics card, and Chrome or Edge for playing. With an NVIDIA card, driver 580 or newer lets Blender work out the light on it.
+
+```powershell
+git clone https://github.com/nitzangames/railway-district.git
+cd railway-district
+npm install
+npm run setup
+npm run dev
+```
+
+`npm run setup` makes everything: surfaces and sky, models, people with their clothes, and the light. That takes about 25 minutes on an i7-7700K with an RTX 3060 Ti, 20 of them for draping the clothes of three people.
+A step that failed can be run again on its own, for example `npm run setup -- light` (the others are `surfaces`, `assets` and `people`).
+
+Then open `http://localhost:5199/`. The first start takes about half a minute.
+
+| Address | What it is |
+|---|---|
+| `http://localhost:5199/` | The game |
+| `http://localhost:5199/scene.html` | The review scene of phase 1, with a free camera |
+| `http://localhost:5199/inspect.html` | Asset inspection |
+| `http://localhost:5199/character.html` | Movement studio |
+
+## Play
+
+| Key | Does |
+|---|---|
+| `←` `→` or `A` `D` | Change track. There are three; on the roofs it carries across to the train alongside |
+| `↑`, `W` or `Space` | Jump; pressed just in front of a barrier, vault over it |
+| `↓` or `S` | Slide under low bars; in the air, come down at once |
+| `Esc` or `P` | Pause |
+
+Swiping and gamepads work too. Loading ramps lead up to the roofs of standing trains; from there it goes on over the gaps, across to the next train, and
+down again. Coins show a way that works. Three things help for a while: a magnet (coins come flying), spring boots (much higher jumps) and double points.
+
+Points come from distance, coins and obstacles; eight obstacles in a row raise the multiplier, up to five times. Stumbling loses it, and a second
+stumble within five seconds ends the run, as does running into something head-on. The best run and all coins are kept in the browser.
+
+`?seed=3` plays one particular line again, `?pilot` lets the computer play, `?person=courier` changes the runner.
+
+## The review scene
+
+Drag to look, `WASD` to move, `Q`/`E` down and up, `Shift` for speed, `1` to `7` for the review views, `8` to follow the runner along the platform (again: next camera), `H` hides the help line.
+
+URL switches (the stages also work in the game): `?cam=left`, `?scale=1` (internal resolution, default 0.75), and `ao ssr fog aa upscale sharpen bloom blur grade` set to `0` to switch a stage off.
+`?mip=0` overrides the texture sharpness bias and `?rz=0` goes back to the ordinary depth buffer, for comparisons.
+`?view=normal|rough|ao|ssr` shows an intermediate buffer.
+
+## Inspect the assets
+
+`/inspect.html` lists every asset and material. For the one you pick it shows size, triangle counts, build checks, the generator's
+parameters with their sensible ranges, and the command for a variation. The bar under the picture switches between the finished look,
+clay, wireframe, edge distance, baked occlusion and parts; between one, three differently worn copies, and all detail levels; and
+moves the light. Materials have sliders for their weathering and print the recipe to paste into `src/render/materials.js`.
+The striped pole is 2 m high, in half-metre bands.
+
+`node tools/sheet.mjs --cols=4 family:street` saves contact sheets of the same page.
+
+## The person
+
+`/character.html` shows the runner at any speed and in every action, from eight sides, in slow motion or frame by frame, with bones and planted
+feet drawn over the picture if wanted.
+
+| Step | Command |
+|---|---|
+| Rebuild the runner (about a minute; the first time, or after changing measurements, the clothes are draped again, about 4 minutes more) | `.\person` |
+| Someone else, with the settings kept in `tools/gen/human/people.json` | `.\person courier` |
+| Someone new; the movement studio offers everyone who has been built | `.\person tall stature=1.88 muscle=1.1 seed=9` |
+| All settings | `.\person --list` |
+
+How it works: `tools/gen/human` builds a skeleton from measurements, a body as one smooth surface around it, sewing patterns that are cut to that
+body and draped by a cloth simulation, then seams, hems, stitching, shoes, hands and a face. `src/sim/runner.js` is the runner as the game knows
+them: position, speed, action. `src/character/motion.js` turns that into a pose for every frame: a gait calculated from speed and leg length,
+feet fixed to the ground by inverse kinematics, joint limits, balance, key poses for the actions, and springs for hood and cords.
+
+`node tools/check-motion.mjs [--name=courier]` tests all movement by the numbers: sliding or floating feet, joint limits, jumps between poses,
+the vaulting hand. `node tools/film.mjs --speed=5.6 --do="1:jump()" --from=1 --to=1.8 --n=8 side` saves a strip of frames.
+
+## Rebuild the assets
+
+`npm run setup` makes everything that is generated, in `public/gen`. These are the single steps, for working on something.
+`.\dev`, `.\assets` and `.\person` do the same as `npm run dev`, `npm run assets --` and `node tools/person.mjs`.
+
+| Step | Command (Git Bash) |
+|---|---|
+| Textures, sky and the masks for wear | `npm run setup -- surfaces` |
+| Some textures | `sh tools/gen/textures.sh brick rust` |
+| Every asset that is out of date | `.\assets` (all 138 take about 2 minutes on an i7-7700K) |
+| Some of them | `.\assets hopper pipes_* family:street --force` |
+| A variation of your own; reload the inspection page to see it, delete `public/gen/mesh/my_hopper.*` to drop it | `.\assets my_hopper=hopper_wagon load=empty "owner=NORTH QUARRY"` |
+| Assets, then the light of the scene and of the nine stretches of the line | `sh tools/gen/scene.sh` |
+| The light of the scene and of some stretches (about 10 s each) | `SKIP_ASSETS=1 SEGMENTS=".6 mill halt" sh tools/gen/scene.sh` |
+| Light only (about 2 minutes on an RTX 3060 Ti; needs NVIDIA driver 580 or newer, otherwise about 3 minutes on the processor) | `SKIP_ASSETS=1 sh tools/gen/scene.sh` |
+| Path-traced reference | `blender -b --factory-startup --python tools/gen/gi.py -- ref hero 48 960 540` |
+
+Re-bake the light after moving or adding anything large.
+
+### Add an asset
+
+1. Write a function that returns a `Mesh` in one of the modules in `tools/gen/assets` and put `@generator(family, ...)` above it.
+   The decorator holds the parameter ranges, how it is baked, and what it stands on in the inspection page. `kit/registry.py` explains it.
+2. Detail levels: `lods=3` calls the function once per level; `lods=(18, 50)` derives the coarser levels for those viewing distances.
+3. Name it in `tools/gen/catalog.py`, run `.\assets`, and look at it in the inspection page. The build warns about inside-out faces,
+   parts without a material and levels that save too little.
+4. Place it in `src/world/segments.js` (the line of the game) or `src/world/layout.js` (the review scene; detail distances are here for both).
+
+### Add a stretch of line or an obstacle
+
+A stretch is an entry in `SEGMENTS` in `src/world/segments.js`: 72 m of the line as a list of assets and places. Which stretch may follow which is in
+`src/sim/route.js`. Bake its light as above. An obstacle is a line in `THINGS` in `src/sim/balance.js` (size, how to get past it, points), a number in
+`STORE` in `src/game/things.js`, and a place in `Course.piece`. `node tools/check-game.mjs` then plays 60 long runs without pictures and reports
+whether every one can be got through.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `tools/gen/kit` | Modelling framework: chamfered solids, plates with holes, sweeps, lathes, lettering, booleans, subdivision, displacement, Geometry Nodes, automatic detail levels, noise, texture compression, GLB export with baked occlusion |
+| `tools/gen/assets` | Generators, by subject. They know nothing about the scene or the game |
+| `tools/gen/catalog.py`, `make.py`, `build.py` | Which assets exist and with which parameters; builds what is out of date |
+| `tools/gen/meshdiff.py` | Tells whether a change in generator code changed what it makes |
+| `tools/gen/recipes.py`, `tools/gen/emblems.py` | Height-first texture recipes; the faces of the coin and the 2x sign |
+| `tools/gen/gi.py` | Path-traced light volume and reference renders |
+| `src/engine.js` | What all pages share: renderer, sky, light, materials, frame loop |
+| `src/inspect` | The inspection page |
+| `src/sim` | The game without pictures: the runner, the rules (`game.js`), all numbers to tune (`balance.js`), the obstacle course, the order of stretches, a pilot for tests. Fixed steps of 1/120 s, repeatable from a seed |
+| `src/game` | The game page: loop, camera, input, pictures of the obstacles, writing on the screen. `dust.js` is what feet kick up; `?dust=0` leaves it out, `tools/kicks.mjs` films it |
+| `src/character` | Rig, gait, poses and movement, skin and cloth materials, the movement studio, the run along the platform (`ride.js`) |
+| `tools/gen/human` | The person: skeleton, body, garments and cloth simulation, shoes, hands, face |
+| `src/world` | Layouts (pure data), the endless line made from them (`line.js`), and the instanced, level-of-detail renderer (`world.js`) |
+| `src/render` | Materials, frame graph, light volume, static-mesh fast path |
+| `tools/shot.mjs`, `tools/diff.mjs`, `tools/crop.mjs`, `tools/check-live.mjs`, `tools/check-inspect.mjs` | Captures, image comparison, enlarged crops, interaction checks for the review scene and the inspection page |
+| `tools/check-game.mjs`, `tools/check-camera.mjs`, `tools/check-play.mjs`, `tools/profile.mjs` | Rules test without pictures, the camera followed through whole runs (jolts, trains and bridges in its way, runner in view), a run through the game page as a person would play it, frame times during play (`--live` for what really arrives on screen) |
+| `tools/check-steps.mjs`, `tools/tune-steps.mjs` | Whether every step is smooth, also in slow motion; looks for better knee and hip timing in `src/character/gait.js` |
+| `tools/check-motion.mjs`, `tools/check-studio.mjs`, `tools/film.mjs` | Movement tests, interaction check for the studio and the run along the platform, film strips |
+| `tools/zfight.mjs` | Finds surfaces that overlap closely enough to flicker |
+| `tools/stability.mjs` | Sharpness and flicker while the camera moves, against settled stills |
+| `tools/flicker.mjs` | Flicker between consecutive frames of the live page, with a heat map |
+| `tools/pops.mjs` | Whether changes of detail level show: the same run filmed as it is and with everything at full detail |
+| `tools/seams.mjs` | Whether the endless line shows being put together: new stretches, the jump back towards zero, merged far copies |
+| `tools/levels.mjs` | Tone of each detail level of an asset at the same places, for matching them |
+| `tools/passes.mjs` | What each render pass costs the graphics card in play |
+| `tools/web/pack.mjs`, `build.mjs`, `serve.mjs`, `check.mjs`, `check-live.mjs` | The published version: packs the generated files (645 MB to 153 MB), builds `dist/web`, serves it, compares it with the original, plays it on a site as a visitor |
+| `tools/check-watchman.mjs`, `tools/check-start.mjs`, `tools/check-joins.mjs` | The watchman through whole runs; late frames in the first seconds (`--cold`: like a first visit); buildings of neighbouring stretches that stand inside each other |
+| `tools/web/check-board.mjs` | The leaderboard on a local copy of the site with a stand-in database. On the live site only with `--look`, which sends nothing |
+| `tools/trailer/` | The trailer. `shots.js` is the shot list, `film.mjs` draws it frame by frame (`--look`: contact sheet only), `sound.py` calculates music and effects, `join.mjs` puts them together, `check.mjs` plays the result. Finished films are in `trailer/` |
+| `docs/quality-backlog.md` | Visual review: open and fixed weaknesses, measurements |
+
+## Publishing
+
+The game is on https://nitzan.games/railway-district and https://playharmony.ai/games/1473e03f/Railway-District. Both get the same files.
+
+1. `node tools/web/build.mjs --pack` makes `dist/web`. Leave out `--pack` if nothing in `public/gen` has changed.
+2. `node tools/web/serve.mjs`, then `node tools/web/check.mjs run:150,3` and `node tools/check-play.mjs --url=http://localhost:5290/`.
+3. nitzan.games: the site's own repository takes `dist/web` in with `node scripts/package-railway-district.mjs`.
+4. PlayHarmony: `hm upload . --make-live` in this folder. The listing is described in `hm.json`; its pictures are in `release`.
+
+`dist/web` is plain files with relative addresses, so any web server will do for a copy of your own. The leaderboard only works on nitzan.games.
+
+## Licence
+
+[MIT](LICENSE). Use the code and what it generates as you like, commercially too, as long as the licence text stays with it.

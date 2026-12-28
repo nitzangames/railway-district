@@ -1,0 +1,183 @@
+// Everything a page needs to show our assets: renderer, generated data, sun, sky, baked light, materials, frame graph.
+// Shared by the game (main.js) and the inspection scenes (inspect/), so an asset looks the same in both.
+import * as THREE from 'three/webgpu';
+import { equirectUV, positionWorldDirection, texture, uniform, vec3 } from 'three/tsl';
+import { files } from './files.js';
+import { createSun } from './render/sun.js';
+import { loadSurface, loadSky, loadMasks } from './render/textures.js';
+import { GIVolume, farSunVisibility, loadRing, loadVolume, placeholderVolume, turned } from './render/gi.js';
+import { createMaterials } from './render/materials.js';
+import { createPipeline } from './render/pipeline.js';
+import { freezeStatics } from './render/statics.js';
+import { World, loadAssets, SHADOW_LAYER } from './world/world.js';
+
+export const Q = new URLSearchParams( location.search );
+export const flag = ( k, d ) => Q.has( k ) ? Q.get( k ) !== '0' : d;
+/** Height of the lowest direction in which an open studio sky is looked up. */
+export const HORIZON = .02;
+/** How bright that sky is shown, as a share of the light it gives: a full one would glare round everything in front of it. */
+export const BACKDROP = .2;
+export const SURFACES = [ 'concrete', 'slab', 'brick', 'rust', 'steel', 'paint', 'wood', 'asphalt', 'ground', 'ballast', 'stone', 'felt' ];
+
+/**
+ * names: assets to load. volume: baked light to use, a number for that many stretches of the endless line, or null for open sky. size: () => [ width, height ] of the picture.
+ * turnable: the light can be turned round the scene with `turn( radians )`. surfaces: textures beyond the usual ones.
+ */
+export async function createEngine( { loading, names, volume = 'gi', size, parent = document.body, turnable = false, features = {}, surfaces: extra = [] } ) {
+
+	if ( ! navigator.gpu ) {
+
+		loading.fail( 'This scene needs WebGPU. Please open it in a current version of Chrome or Edge.' );
+		throw new Error( 'WebGPU is not available' );
+
+	}
+
+	// Reversed float depth keeps sub-millimetre separation out to the skyline; the usual layout loses it after a few tens of metres.
+	const renderer = new THREE.WebGPURenderer( { antialias: false, reversedDepthBuffer: flag( 'rz', true ) } );
+	renderer.setPixelRatio( 1 );
+	const [ w, h ] = size();
+	renderer.setSize( w, h );
+	renderer.shadowMap.enabled = true;
+	renderer.shadowMap.type = THREE.PCFShadowMap;
+	parent.appendChild( renderer.domElement );
+	await renderer.init();
+	files.device( renderer.backend.device );
+	const lacks = ! renderer.backend.isWebGPUBackend ? 'WebGPU did not start' : ! renderer.hasFeature( 'texture-compression-bc' ) ? 'no block-compressed textures' : null;
+	if ( lacks ) {
+
+		loading.fail( 'This needs a computer with a recent graphics card, and a current version of Chrome or Edge.' );
+		throw new Error( lacks );
+
+	}
+	renderer.info.autoReset = false;
+	const statics = flag( 'freeze', true ) ? freezeStatics( renderer ) : { invalidate() {} };
+
+	let got = 0;
+	const wanted = [ ...SURFACES, ...extra ];
+	const count = ( v ) => ( loading.to( .02 + .43 * ++ got / ( wanted.length + 3 + names.length ), 'Loading materials and models' ), v );
+	const [ surfaces, sky, masks, baked, assets ] = await Promise.all( [
+		Promise.all( wanted.map( ( s ) => loadSurface( s ).then( count ) ) ).then( a => Object.fromEntries( a.map( s => [ s.name, s ] ) ) ),
+		loadSky().then( count ), loadMasks().then( count ), ( typeof volume === 'number' ? loadRing( volume ) : volume && flag( 'gi', true ) ? loadVolume( volume ) : Promise.resolve( null ) ).then( count ), loadAssets( names, count )
+	] );
+	await loading.to( .5, 'Building the scene' );
+
+	// The world's blocks place themselves when they are moved. Left to three, every one of its thousands of objects would be recomputed in every pass.
+	const scene = Object.assign( new THREE.Scene(), { matrixWorldAutoUpdate: false } ), camera = new THREE.PerspectiveCamera( 50, w / h, .08, 900 );
+	const skyTurn = turnable ? uniform( 0 ) : null;
+	// With no world around it, the sky goes on below the horizon in the colour it has there.
+	const look = turnable ? vec3( positionWorldDirection.x, positionWorldDirection.y.max( HORIZON ), positionWorldDirection.z ).normalize() : positionWorldDirection;
+	scene.backgroundNode = texture( sky.texture, equirectUV( turned( look, skyTurn ) ) ).level( 0 ).mul( turnable ? BACKDROP : 1 );
+
+	const sun = createSun( new THREE.Color().setRGB( ...sky.meta.sunColor ), 3.1 ), sunDir = new THREE.Vector3( ...sky.meta.sun ).normalize();
+	sun.position.copy( sunDir ).multiplyScalar( 100 );
+	sun.castShadow = true;
+	sun.shadow.mapSize.set( 2048, 2048 );
+	for ( let i = 0; i < sun.shadow.getViewportCount(); i ++ ) sun.shadow.getCamera( i ).layers.set( SHADOW_LAYER );
+	sun.shadow.camera.far = 110;
+	sun.shadow.bias = - .00012;
+	sun.shadow.normalBias = + Q.get( 'sb' ) || 1.1;	// in shadow map texels, see render/sun.js
+	sun.shadow.radius = 2.2;
+	scene.add( sun );
+
+	const gi = new GIVolume( baked ?? placeholderVolume( sky.meta.skyIrradiance ), sky.texture, skyTurn );
+	scene.add( gi );
+	const sunPower = uniform( sun.color.clone().multiplyScalar( sun.intensity ) );
+	sun.colorNode = sunPower.mul( farSunVisibility( gi, 88, 104 ) );
+
+	const scale = + Q.get( 'scale' ) || .75;
+	const M = createMaterials( surfaces, masks, { gi, sun, mipBias: Q.has( 'mip' ) ? + Q.get( 'mip' ) : Math.log2( scale ) } );
+	const world = new World( scene, assets, M.lib );
+	world.reach = + Q.get( 'reach' ) || 1;
+
+	const feat = { ...features };
+	for ( const k of [ 'ao', 'ssr', 'fog', 'aa', 'bloom', 'dof', 'blur', 'grade', 'upscale', 'sharpen', 'once' ] ) if ( Q.has( k ) ) feat[ k ] = flag( k );
+	if ( Q.has( 'mirror' ) ) feat.mirror = Q.get( 'mirror' ).split( ',' ).map( Number );
+	if ( Q.has( 'view' ) ) feat.view = Q.get( 'view' );
+	if ( Q.has( 'taa' ) ) feat.taa = Object.fromEntries( Q.get( 'taa' ).split( ',' ).map( ( p ) => p.split( ':' ) ).map( ( [ k, v ] ) => [ k, + v ] ) );
+	const pipe = createPipeline( renderer, scene, camera, { gi, sun, sky: sky.texture, scale, features: feat } );
+
+	let time = 0, resized = 0;
+	const engine = {
+		/** Called with dt at the start of every frame. */
+		before: [],
+		THREE, renderer, statics, scene, camera, sun, sky: sky.texture, gi, M, world, worlds: [ world ], assets, pipe,
+
+		/** Draw one frame. */
+		frame( dt ) {
+
+			time += dt;
+			for ( const f of engine.before ) f( dt );
+			renderer.info.reset();
+			for ( const w of engine.worlds ) w.update( camera.position, camera );
+			for ( const o of scene.children ) if ( ! o.placed ) o.updateMatrixWorld();
+			// The images of the new size appear in the course of a frame, some of them a frame later.
+			if ( resized ) resized --, pipe.renew();
+			pipe.render( time, dt );
+
+		},
+
+		resize() {
+
+			const [ w, h ] = size();
+			renderer.setSize( w, h );
+			camera.aspect = w / h;
+			camera.updateProjectionMatrix();
+			statics.invalidate();
+			resized = 3;
+
+		},
+
+		/** Turn sun and sky together round the vertical axis, and set how much of the light is direct (0..1). */
+		light( angle, direct = 1 ) {
+
+			sun.position.copy( sunDir ).applyAxisAngle( THREE.Object3D.DEFAULT_UP, angle ).multiplyScalar( 100 );
+			sunPower.value.copy( sun.color ).multiplyScalar( sun.intensity * direct );
+			if ( skyTurn ) skyTurn.value = angle;
+			for ( const u of [ M.env, pipe.U ] ) {
+
+				u.sunDir.value.copy( sun.position ).normalize();
+				u.sunColor.value.copy( sunPower.value );
+
+			}
+			statics.invalidate();
+
+		},
+
+		// For tools/: fixed-step frames, draw statistics, frame time on the graphics card.
+		async frames( n ) {
+
+			for ( let i = 0; i < n; i ++ ) {
+
+				engine.frame( 1 / 60 );
+				await new Promise( r => requestAnimationFrame( r ) );
+
+			}
+			await renderer.backend.device.queue.onSubmittedWorkDone();
+
+		},
+		info() {
+
+			const r = renderer.info.render;
+			return { calls: r.drawCalls, tris: r.triangles };
+
+		},
+		async gpu( n = 40 ) {
+
+			const t = new THREE.GPUTimer( renderer ), v = [];
+			for ( let i = 0; i < n; i ++ ) {
+
+				t.begin();
+				engine.frame( 1 / 60 );
+				const r = await t.end();
+				if ( r ) v.push( r.delta );
+				await new Promise( r => requestAnimationFrame( r ) );
+
+			}
+			v.sort( ( a, b ) => a - b );
+			return { median: v[ v.length >> 1 ], p90: v[ Math.floor( v.length * .9 ) ] };
+
+		}
+	};
+	return engine;
+
+}

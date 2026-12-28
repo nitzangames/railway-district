@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Railway District</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0a09;overflow:hidden}
+canvas{display:block}
+#loading{position:fixed;inset:0;z-index:10;display:grid;place-content:center;gap:26px;justify-items:center;background:#0b0a09;color:#d9d2c7;font:14px/1.5 system-ui,sans-serif;transition:opacity .8s}
+#loading.gone{opacity:0;pointer-events:none}
+#loading h1{margin:0;font-weight:600;font-size:clamp(20px,2.4vw,34px);letter-spacing:.32em;text-indent:.32em;text-transform:uppercase}
+#loading p{margin:0;min-height:1.5em;max-width:56ch;text-align:center;color:#a39a8d}
+/* A length of track, laid from left to right. */
+#loading [role=progressbar]{width:min(520px,76vw);height:22px;overflow:hidden;background:repeating-linear-gradient(90deg,#1d1a17 0 7px,#0000 7px 20px)}
+#loading [role=progressbar] div{height:100%;overflow:hidden;will-change:transform;transition:transform .25s linear;transform:translateX(-100%)}
+#loading [role=progressbar] div div{overflow:visible;transform:translateX(100%);background:linear-gradient(#0000 4px,#cfc8bc 4px 6px,#0000 6px 16px,#cfc8bc 16px 18px,#0000 18px),repeating-linear-gradient(90deg,#7a5b3e 0 7px,#0000 7px 20px)}
+#loading.failed [role=progressbar]{visibility:hidden}
+#loading.failed p{color:#f0b49a}
+</style>
+<link rel="icon" href="data:,">
+</head>
+<body>
+<div id="loading"><h1>Railway District</h1><div role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div><div></div></div></div><p role="status">Starting</p></div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
