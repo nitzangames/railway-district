@@ -125,8 +125,8 @@ function drawable( geometry, seeds ) {
 
 }
 
-/** Pieces, each at its place, one after another in one geometry. pieces: { geometry, matrix, seed }. */
-function mergedPieces( pieces ) {
+/** Pieces, each at its place, one after another in one geometry. pieces: { geometry, matrix, seed }; code: see `addBlock`. */
+function mergedPieces( pieces, code ) {
 
 	let nv = 0, ni = 0;
 	for ( const { geometry: g } of pieces ) nv += g.attributes.position.count, ni += g.index.count;
@@ -162,7 +162,7 @@ function mergedPieces( pieces ) {
 
 		const a = g.index.array, count = g.attributes.position.count;
 		for ( let k = 0; k < a.length; k ++ ) idx[ i ++ ] = a[ k ] + v;
-		for ( const end = v + count; v < end; v ++ ) seeds[ v * 2 ] = seed;
+		for ( const end = v + count; v < end; v ++ ) { seeds[ v * 2 ] = seed; seeds[ v * 2 + 1 ] = code; }
 
 	}
 	out.setAttribute( 'iSeed', new THREE.BufferAttribute( seeds, 2 ) );
@@ -207,7 +207,7 @@ const BLOCK = {
 	on: Uint8Array, moving: Uint8Array, x: Float64Array, y: Float64Array, z: Float64Array, yaw: Float64Array,
 	moves: Uint32Array,							// how often it was put somewhere else
 	chunkFrom: Int32Array, chunkTo: Int32Array, sliceFrom: Int32Array, sliceTo: Int32Array,
-	farAt: Float64Array, farOn: Uint8Array, farBox: [ Float64Array, 6 ]			// metres from which the merged copy takes over (0: there is none)
+	farAt: Float64Array, farOn: Uint8Array, farBox: [ Float64Array, 6 ]			// metres from which the merged copy takes over (0: there is none, -1: always)
 };
 const SLICE = { box: [ Float64Array, 6 ], own: [ Float64Array, 6 ], live: Int32Array };			// own: as placed, not turned. live: chunks with something to show
 const CHUNK_ = {
@@ -319,14 +319,17 @@ function inView( planes, a, i ) {
 /** Gives back the block's number. lodTable: distances in metres at which each asset class drops to its next level, and where it disappears. An item's own `lod` pins it to one level.
  *  moving: it changes place every frame, so its uniforms are evaluated every frame. shadow: false for what is too far away to cast one.
  *  always: it does not dissolve at the horizon.
- *  far: from this distance on (metres) the whole block is drawn from a merged copy at the detail everything has there anyway. */
-export function addBlock( world, layout, lodTable = {}, { moving = false, shadow = true, far = 0, always = false } = {} ) {
+ *  far: from this distance on (metres) the whole block is drawn from a merged copy at the detail everything has there anyway. whole: always from that copy. */
+export function addBlock( world, layout, lodTable = {}, { moving = false, shadow = true, far = 0, always = false, whole = false } = {} ) {
 
 	const b = world.blockCount ++, { block: B, slice: S, chunk: C } = world, matrix = new THREE.Matrix4(), placed = [], meshes = [];
 	room( B, BLOCK, b + 1 );
 	B.on[ b ] = 1; B.moving[ b ] = moving ? 1 : 0;
 	B.x[ b ] = B.y[ b ] = B.z[ b ] = B.yaw[ b ] = B.moves[ b ] = B.farAt[ b ] = B.farOn[ b ] = 0;
 	B.chunkFrom[ b ] = world.chunkCount; B.sliceFrom[ b ] = world.sliceCount;
+	// Seen as the merged copy at any distance: there is nothing else to it.
+	const all = layout;
+	if ( whole ) layout = [];
 	const groups = new Map(), slices = new Map();
 	const sliceOf = ( z, kind ) => {
 
@@ -438,12 +441,12 @@ export function addBlock( world, layout, lodTable = {}, { moving = false, shadow
 	}
 	if ( far ) {
 
-		const copy = mergedCopy( world, layout, lodTable, far );
+		const copy = mergedCopy( world, all, lodTable, far, always ? - 128 : 0, moving );
 		world.scene.add( copy.group );
 		placed.push( copy.group );
 		meshes.push( ...copy.meshes );
 		writeBox( B.farBox, b, copy.box );
-		B.farAt[ b ] = far;
+		B.farAt[ b ] = whole ? - 1 : far;
 		world.farGroup[ b ] = copy.group;
 
 	}
@@ -470,7 +473,7 @@ function distances( { assets }, asset, lodTable ) {
 }
 
 /** A layout as seen from `far` metres and beyond: one mesh per material, in a single recorded group. */
-function mergedCopy( world, layout, lodTable, far ) {
+function mergedCopy( world, layout, lodTable, far, code, moving ) {
 
 	const group = new THREE.BundleGroup(), meshes = [], box = new THREE.Box3(), by = new Map(), own = new Map();
 	for ( const it of layout ) {
@@ -493,9 +496,9 @@ function mergedCopy( world, layout, lodTable, far ) {
 		} );
 
 	}
-	const place = ( m ) => { m.frozen = m.receiveShadow = true; m.matrixAutoUpdate = m.frustumCulled = m.castShadow = false; m.renderOrder = order( m.material ); group.add( m ); meshes.push( m ); };
+	const place = ( m ) => { m.frozen = ! moving; m.receiveShadow = true; m.matrixAutoUpdate = m.frustumCulled = m.castShadow = false; m.renderOrder = order( m.material ); group.add( m ); meshes.push( m ); };
 	// One geometry for all of it; each material draws its own run of triangles.
-	const whole = mergedPieces( [ ...by.values() ].flat() );
+	const whole = mergedPieces( [ ...by.values() ].flat(), code );
 	whole.computeBoundingBox();
 	whole.computeBoundingSphere();
 	box.union( whole.boundingBox );
@@ -514,7 +517,7 @@ function mergedCopy( world, layout, lodTable, far ) {
 	}
 	for ( const list of own.values() ) {
 
-		const m = new THREE.InstancedMesh( drawable( list.geometry, new THREE.InstancedBufferAttribute( Float32Array.from( list.flatMap( ( l ) => [ l.seed, 0 ] ) ), 2 ) ), list.material, list.length );
+		const m = new THREE.InstancedMesh( drawable( list.geometry, new THREE.InstancedBufferAttribute( Float32Array.from( list.flatMap( ( l ) => [ l.seed, code ] ) ), 2 ) ), list.material, list.length );
 		list.forEach( ( l, i ) => m.setMatrixAt( i, l.matrix ) );
 		m.computeBoundingBox();
 		box.union( m.boundingBox );
@@ -542,7 +545,7 @@ export function moveBlock( world, b, x, y, z ) {
 	if ( ! B.moving[ b ] ) for ( const o of world.placed[ b ] ) o.moves = n;
 	for ( let s = B.sliceFrom[ b ]; s < B.sliceTo[ b ]; s ++ ) shiftBox( S.box, s, dx, dy, dz );
 	for ( let c = B.chunkFrom[ b ]; c < B.chunkTo[ b ]; c ++ ) shiftBox( C.box, c, dx, dy, dz );
-	if ( B.farAt[ b ] > 0 ) shiftBox( B.farBox, b, dx, dy, dz );
+	if ( B.farAt[ b ] !== 0 ) shiftBox( B.farBox, b, dx, dy, dz );
 
 }
 
@@ -590,7 +593,7 @@ export function updateWorld( world, { x, y, z }, camera ) {
 		if ( B.on[ b ] === 0 ) continue;
 		if ( seen ) {
 
-			if ( B.farAt[ b ] > 0 ) {
+			if ( B.farAt[ b ] !== 0 ) {
 
 				B.farOn[ b ] = near( B.farBox, b, x, y, z ) > B.farAt[ b ] * reach - ( B.farOn[ b ] ? 2 : 0 ) ? 1 : 0;
 				farGroup[ b ].visible = B.farOn[ b ] === 1 && inView( planes, B.farBox, b );

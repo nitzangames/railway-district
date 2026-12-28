@@ -87,8 +87,8 @@ feet drawn over the picture if wanted.
 | All settings | `.\person --list` |
 
 How it works: `tools/gen/human` builds a skeleton from measurements, a body as one smooth surface around it, sewing patterns that are cut to that
-body and draped by a cloth simulation, then seams, hems, stitching, shoes, hands and a face. `src/sim/runner.js` is the runner as the game knows
-them: position, speed, action. `src/character/motion.js` turns that into a pose for every frame: a gait calculated from speed and leg length,
+body and draped by a cloth simulation, then seams, hems, stitching, shoes, hands and a face. `src/sim/bodyLogic.js` is a runner as the game knows
+them: position, speed, action. `src/character/motionLogic.js` turns that into a pose for every frame: a gait calculated from speed and leg length,
 feet fixed to the ground by inverse kinematics, joint limits, balance, key poses for the actions, and springs for hood and cords.
 
 `node tools/check-motion.mjs [--name=courier]` tests all movement by the numbers: sliding or floating feet, joint limits, jumps between poses,
@@ -125,8 +125,8 @@ Re-bake the light after moving or adding anything large.
 ### Add a stretch of line or an obstacle
 
 A stretch is an entry in `SEGMENTS` in `src/world/segments.js`: 72 m of the line as a list of assets and places. Which stretch may follow which is in
-`src/sim/route.js`. Bake its light as above. An obstacle is a line in `THINGS` in `src/sim/balance.js` (size, how to get past it, points), a number in
-`STORE` in `src/game/things.js`, and a place in `Course.piece`. `node tools/check-game.mjs` then plays 60 long runs without pictures and reports
+`src/sim/routeLogic.js`, and its name goes into `STRETCHES` in `src/sim/balance.js`. Bake its light as above. An obstacle is a line in `THINGS` in `src/sim/balance.js` (size, how to get past it, points), a number in
+`STORE` in `src/game/things.js`, and a place in `src/sim/courseLogic.js`. `node tools/check-game.mjs` then plays 60 long runs without pictures and reports
 whether every one can be got through.
 
 ## Layout
@@ -141,12 +141,12 @@ whether every one can be got through.
 | `tools/gen/gi.py` | Path-traced light volume and reference renders |
 | `src/engine.js` | What all pages share: renderer, sky, light, materials, frame loop |
 | `src/inspect` | The inspection page |
-| `src/sim` | The game without pictures: the runner, the rules (`game.js`), all numbers to tune (`balance.js`), the obstacle course, the order of stretches, a pilot for tests. Fixed steps of 1/120 s, repeatable from a seed |
-| `src/game` | The game page: loop, camera, input, pictures of the obstacles, writing on the screen. `dust.js` is what feet kick up; `?dust=0` leaves it out, `tools/kicks.mjs` films it |
+| `src/sim` | The game without pictures: numbers to tune (`balance.js`), the state of a run (`gameData.js`), and functions that change it (`…Logic.js`). See below |
+| `src/game` | The game page: the one loop (`main.js`), what is kept between runs (`metaData.js`), and everything seen, heard or pressed (`board.js` and what it calls). `dust.js` is what feet kick up; `?dust=0` leaves it out, `tools/kicks.mjs` films it |
 | `src/character` | Rig, gait, poses and movement, skin and cloth materials, the movement studio, the run along the platform (`ride.js`) |
 | `tools/gen/human` | The person: skeleton, body, garments and cloth simulation, shoes, hands, face |
 | `src/world` | Layouts (pure data), the endless line made from them (`line.js`), and the instanced, level-of-detail renderer (`world.js`) |
-| `src/render` | Materials, frame graph, light volume, static-mesh fast path |
+| `src/render` | Materials, frame graph, light volume, and `submit.js`, which sends the graphics card only the numbers that changed |
 | `tools/shot.mjs`, `tools/diff.mjs`, `tools/crop.mjs`, `tools/check-live.mjs`, `tools/check-inspect.mjs` | Captures, image comparison, enlarged crops, interaction checks for the review scene and the inspection page |
 | `tools/check-game.mjs`, `tools/check-camera.mjs`, `tools/check-play.mjs`, `tools/profile.mjs` | Rules test without pictures, the camera followed through whole runs (jolts, trains and bridges in its way, runner in view), a run through the game page as a person would play it, frame times during play (`--live` for what really arrives on screen) |
 | `tools/check-steps.mjs`, `tools/tune-steps.mjs` | Whether every step is smooth, also in slow motion; looks for better knee and hip timing in `src/character/gait.js` |
@@ -157,12 +157,30 @@ whether every one can be got through.
 | `tools/pops.mjs` | Whether changes of detail level show: the same run filmed as it is and with everything at full detail |
 | `tools/seams.mjs` | Whether the endless line shows being put together: new stretches, the jump back towards zero, merged far copies |
 | `tools/levels.mjs` | Tone of each detail level of an asset at the same places, for matching them |
+| `tools/check-submit.mjs` | Whether `src/render/submit.js` forgets to send anything: three.js evaluates every draw again in full and must find nothing new |
 | `tools/passes.mjs` | What each render pass costs the graphics card in play |
 | `tools/web/pack.mjs`, `build.mjs`, `serve.mjs`, `check.mjs`, `check-live.mjs` | The published version: packs the generated files (645 MB to 153 MB), builds `dist/web`, serves it, compares it with the original, plays it on a site as a visitor |
 | `tools/check-watchman.mjs`, `tools/check-start.mjs`, `tools/check-joins.mjs` | The watchman through whole runs; late frames in the first seconds (`--cold`: like a first visit); buildings of neighbouring stretches that stand inside each other |
 | `tools/web/check-board.mjs` | The leaderboard on a local copy of the site with a stand-in database. On the live site only with `--look`, which sends nothing |
 | `tools/trailer/` | The trailer. `shots.js` is the shot list, `film.mjs` draws it frame by frame (`--look`: contact sheet only), `sound.py` calculates music and effects, `join.mjs` puts them together, `check.mjs` plays the result. Finished films are in `trailer/` |
 | `docs/quality-backlog.md` | Visual review: open and fixed weaknesses, measurements |
+
+### How the code is organised
+
+The code is data-oriented: data in plain typed arrays, separate from the functions that work on it. Every part has one of these roles, and may only
+use those to its right: **Game** → **Board** → **Logic** → **Balance** and **GameData**.
+
+| Role | Files | Rule |
+|---|---|---|
+| Balance | `src/sim/balance.js` | Numbers to tune. Never changes while the game runs |
+| GameData | `src/sim/gameData.js`, `src/character/motionData.js` | All state, as parallel arrays and counts, allocated once. A thing is an index, not an object |
+| Logic | `src/sim/*Logic.js`, `src/character/motionLogic.js` | Functions only. The only code that changes GameData. No page, no pictures, no allocation per step; steps of 1/120 s, repeatable from a seed |
+| Board | `src/game/board.js` and what it calls, `src/world` | Pictures and input. Reads GameData, never changes it |
+| MetaData | `src/game/metaData.js` | Best run and coins, kept between runs |
+| Game | `src/game/main.js` | Owns the data and the one loop: input, logic, pictures |
+
+The scenery follows the same pattern: blocks, slices and chunks are rows in typed arrays (`src/world/world.js`). The few classes left extend
+classes of three.js, which calls them.
 
 ## Publishing
 

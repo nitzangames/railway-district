@@ -17,7 +17,7 @@ export const REBASE = 1800;
 /** blocks: one for each kind of stretch, by its number. from: the first stretch that is down. shift: drawn z = z along the line + shift. */
 export function createLine( { world, gi, renderer } ) {
 
-	const line = { world, gi, renderer, blocks: STRETCHES.map( ( k ) => addBlock( world, buildSegment( k ), LODS, { far: FAR } ) ), sky: addBlock( world, buildSkyline(), LODS, { moving: true, shadow: false, always: true } ), from: - 99, shift: 0 };
+	const line = { world, gi, renderer, blocks: STRETCHES.map( ( k ) => addBlock( world, buildSegment( k ), LODS, { far: FAR } ) ), sky: addBlock( world, buildSkyline(), LODS, { moving: true, shadow: false, always: true, far: FAR, whole: true } ), from: - 99, shift: 0 };
 	resetLine( line );
 	return line;
 
