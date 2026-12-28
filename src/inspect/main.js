@@ -4,7 +4,7 @@ import * as THREE from 'three/webgpu';
 import { createLoading } from '../loading.js';
 import { createEngine, Q } from '../engine.js';
 import { PICKUP_SURFACES } from '../render/materials.js';
-import { World, loadAssets } from '../world/world.js';
+import { addBlock, clearWorld, createWorld, loadAssets, updateWorld } from '../world/world.js';
 import { LODS } from '../world/layout.js';
 import { buildStage, STAGE_ASSETS } from './stages.js';
 import { createOrbit } from './orbit.js';
@@ -34,7 +34,7 @@ camera.updateProjectionMatrix();
 pipe.U.vignette.value = .12;
 pipe.U.key = 1.2;
 M.lib.studio = createFloor( M, engine.sky, engine.gi );
-const exhibit = new World( scene, assets, M.lib );
+const exhibit = createWorld( scene, assets, M.lib );
 engine.worlds.push( exhibit );
 const orbit = createOrbit( camera, renderer.domElement ), standIn = createViews();
 const MATERIALS = Object.keys( M.lib ).filter( ( k ) => ! /^studio$/.test( k ) ).sort();
@@ -84,8 +84,8 @@ async function show( { refit = true } = {} ) {
 	if ( mine !== turn ) return;
 	paused = true;
 
-	stage.clear();
-	exhibit.clear();
+	clearWorld( stage );
+	clearWorld( exhibit );
 	const { items, at, floor } = buildStage( gen.stage, info );
 	const size = info.max.map( ( v, i ) => v - info.min[ i ] ), n = info.tris.length, copies = [];
 	const lods = state.row === 'lods' && n > 1, count = lods ? n : state.row === 'worn' ? 3 : 1;
@@ -99,9 +99,9 @@ async function show( { refit = true } = {} ) {
 	box.min.fromArray( lo ).add( new THREE.Vector3( ...copies[ 0 ].p ) );
 	box.max.fromArray( hi ).add( new THREE.Vector3( ...copies.at( - 1 ).p ) );
 	if ( state.pole && ! state.material && gen.stage !== 'wall' && size[ 1 ] > .3 ) items.push( { a: 'ranging_pole', p: [ box.max.x + .35, gen.stage === 'rail' || gen.stage === 'track' ? - .06 : Math.max( floor, gen.stage === 'platform' ? 0 : floor ), Math.min( box.max.z, 6 ) ], s: 0 } );
-	stage.add( items, LODS );
+	addBlock( stage, items, LODS );
 	exhibit.materials = standIn( state.view ) ?? ( state.material ? { ...M.lib, swatch: M.lib[ state.material ] } : M.lib );
-	exhibit.add( copies );
+	addBlock( exhibit, copies );
 	if ( refit || ! shown ) {
 
 		// Long things are seen three-quarter from the end, flat things from the front.
@@ -109,8 +109,8 @@ async function show( { refit = true } = {} ) {
 		orbit.fit( box, state.material ? 14 : count > 1 ? ( gen.stage === 'rail' ? 24 : 12 ) : wall ? 18 : long ? 40 : 32, state.material ? 11 : size[ 1 ] < .2 ? 38 : gen.stage === 'track' || size[ 1 ] < .6 ? 20 : 9, floor );
 
 	}
-	for ( const w of engine.worlds ) w.update( camera.position );
-	engine.statics.invalidate();
+	for ( const w of engine.worlds ) updateWorld( w, camera.position );
+	engine.submit.invalidate();
 	pipe.cut();
 	await pipe.compile();
 	shown = name;
@@ -123,7 +123,7 @@ function light() {
 
 	engine.light( state.turn * Math.PI / 180, state.sun );
 	M.env.wet.value = state.wet;
-	engine.statics.invalidate();
+	engine.submit.invalidate();
 
 }
 

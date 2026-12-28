@@ -1,6 +1,7 @@
 import { createLoading } from './loading.js';
 import { createEngine, Q } from './engine.js';
 import { buildLayout, LODS } from './world/layout.js';
+import { addBlock, updateWorld } from './world/world.js';
 import { CAMERAS } from './cameras.js';
 import { createFlycam } from './flycam.js';
 import { loadPerson, PERSON_SURFACES } from './character/person.js';
@@ -17,10 +18,10 @@ const [ engine, runner ] = await Promise.all( [
 	loadPerson( Q.get( 'person' ) || undefined )
 ] );
 const { renderer, camera, world, pipe } = engine;
-world.add( layout, LODS );
+addBlock( world, layout, LODS );
 const ride = createRide( engine, runner );
 engine.before.push( ride.update );
-log( 'world', JSON.stringify( world.stats ), 'chunks', world.chunks.length );
+log( 'world', JSON.stringify( world.stats ), 'chunks', world.chunkCount );
 
 function setCamera( name ) {
 
@@ -48,7 +49,7 @@ function setCamera( name ) {
 // Build the scene pipelines on driver threads up front instead of one by one inside the first frame.
 const t1 = performance.now();
 setCamera( Q.get( 'cam' ) || 'hero' );
-world.update( camera.position );
+updateWorld( world, camera.position );
 await loading.to( .72, 'Preparing the graphics', 2.5 );
 ride.person.group.visible = true;
 const built = await pipe.compile( ( share ) => loading.to( .72 + .25 * share ) );

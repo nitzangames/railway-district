@@ -110,7 +110,8 @@ export function updateCoins( coins, gd, s, shift, time, dt ) {
 		const t = popAge[ i ] += dt, u = Math.min( 1, t / POP );
 		// Carried along with the runner while it goes.
 		popZ[ i ] = Math.min( popZ[ i ], - s - .35 );
-		put( near.matrix, i, popX[ i ], popY[ i ] + .75 * u * ( 2 - u ), popZ[ i ] + shift, t * 26, ( 1 - u * u ) * .85 );
+		if ( u < 1 ) put( near.matrix, i, popX[ i ], popY[ i ] + .75 * u * ( 2 - u ), popZ[ i ] + shift, t * 26, ( 1 - u * u ) * .85 );
+		else put( near.matrix, i, 0, 0, 0, 0, 0 );
 
 	}
 	finish( far ); finish( near ); finish( shade );

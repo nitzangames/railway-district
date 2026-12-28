@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { KIND_ACT, KIND_D, KIND_RAIL, KIND_W, KIND_Y1, MAX, PASS, THINGS } from '../sim/balance.js';
 import { LODS } from '../world/layout.js';
+import { addBlock, moveBlock, showBlock, stirBlock, turnBlock } from '../world/world.js';
 
 /** How many of each the course has out at once, with some to spare (tools/check-game.mjs counts them). */
 const STORE = { block: 25, low_bar: 18, sleeper_stack: 10, trolley: 6, buffer_stop: 8, emu_cab: 13, emu_mid: 13, container_wagon: 22, tank_wagon: 10, tank_cream: 11, hopper: 10, loading_ramp: 4, magnet: 2, spring_boots: 2, double_badge: 2 };
@@ -13,8 +14,7 @@ export function createThings( world ) {
 
 	const things = {
 		world,
-		blocks: [],								// every block there is, by number
-		free: THINGS.map( () => [] ),			// numbers of those in store, for each kind
+		free: THINGS.map( () => [] ),			// blocks of the world that are in store, for each kind
 		shown: new Int16Array( MAX.things ).fill( - 1 ),		// block of each slot of the course, or -1
 		serial: new Uint32Array( MAX.things ), kind: new Int8Array( MAX.things ),
 		area: new Float64Array( 3 * 4 )			// where on screen something moves, for each lane: left, top, right, bottom
@@ -24,22 +24,22 @@ export function createThings( world ) {
 
 }
 
-function make( { world, blocks }, k, i ) {
+function make( { world }, k, i ) {
 
 	// Turned both ways, so that the same thing is not always seen from the same side.
-	const b = world.add( [ { a: THINGS[ k ].name, p: [ 0, 0, 0 ], s: ( i * .618 ) % 1 } ], LODS );
-	world.show( b, false );
-	return blocks.push( b ) - 1;
+	const b = addBlock( world, [ { a: THINGS[ k ].name, p: [ 0, 0, 0 ], s: ( i * .618 ) % 1 } ], LODS );
+	showBlock( world, b, false );
+	return b;
 
 }
 
 export function clearThings( things ) { for ( let i = 0; i < MAX.things; i ++ ) if ( things.shown[ i ] >= 0 ) drop( things, i ); }
 
-function drop( { world, blocks, free, shown, kind }, i ) {
+function drop( { world, free, shown, kind }, i ) {
 
-	const b = blocks[ shown[ i ] ];
-	world.show( b, false );
-	world.turn( b, 0 );
+	const b = shown[ i ];
+	showBlock( world, b, false );
+	turnBlock( world, b, 0 );
 	free[ kind[ i ] ].push( shown[ i ] );
 	shown[ i ] = - 1;
 
@@ -48,7 +48,7 @@ function drop( { world, blocks, free, shown, kind }, i ) {
 /** s: metres run. ahead: how far into the current step the picture is taken (seconds, negative). time: seconds on the clock. */
 export function updateThings( things, gd, s, shift, ahead, time ) {
 
-	const { world, blocks, free, shown, serial, kind } = things, { thingKind, thingSerial, thingX, thingY, thingZ, thingV, thingWake, thingTurn } = gd;
+	const { world, free, shown, serial, kind } = things, { thingKind, thingSerial, thingX, thingY, thingZ, thingV, thingWake, thingTurn } = gd;
 	// All slots, not only the live ones: those that have ended have a block to give back. Which block goes where depends on this order.
 	for ( let i = 0; i < MAX.things; i ++ ) {
 
@@ -61,15 +61,15 @@ export function updateThings( things, gd, s, shift, ahead, time ) {
 			shown[ i ] = free[ k ].pop();
 			serial[ i ] = thingSerial[ i ];
 			kind[ i ] = k;
-			world.turn( blocks[ shown[ i ] ], thingTurn[ i ] );
-			world.show( blocks[ shown[ i ] ], true );
+			turnBlock( world, shown[ i ], thingTurn[ i ] );
+			showBlock( world, shown[ i ], true );
 
 		}
 		// What there is to take turns and floats.
-		const b = blocks[ shown[ i ] ], going = s > thingWake[ i ], gift = KIND_ACT[ k ] === PASS.TAKE;
-		if ( gift ) world.turn( b, time * 2.1 );
-		world.stir( b, going || gift );
-		world.move( b, thingX[ i ], thingY[ i ] + KIND_RAIL[ k ] + ( gift ? Math.sin( time * 2.6 ) * .07 : 0 ), thingZ[ i ] + ( going ? thingV[ i ] * ahead : 0 ) + shift );
+		const b = shown[ i ], going = s > thingWake[ i ], gift = KIND_ACT[ k ] === PASS.TAKE;
+		if ( gift ) turnBlock( world, b, time * 2.1 );
+		stirBlock( world, b, going || gift );
+		moveBlock( world, b, thingX[ i ], thingY[ i ] + KIND_RAIL[ k ] + ( gift ? Math.sin( time * 2.6 ) * .07 : 0 ), thingZ[ i ] + ( going ? thingV[ i ] * ahead : 0 ) + shift );
 
 	}
 

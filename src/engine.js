@@ -8,8 +8,8 @@ import { loadSurface, loadSky, loadMasks } from './render/textures.js';
 import { GIVolume, farSunVisibility, loadRing, loadVolume, placeholderVolume, turned } from './render/gi.js';
 import { createMaterials } from './render/materials.js';
 import { createPipeline } from './render/pipeline.js';
-import { freezeStatics } from './render/statics.js';
-import { World, loadAssets, SHADOW_LAYER } from './world/world.js';
+import { createSubmit } from './render/submit.js';
+import { createWorld, loadAssets, SHADOW_LAYER, updateWorld } from './world/world.js';
 
 export const Q = new URLSearchParams( location.search );
 export const flag = ( k, d ) => Q.has( k ) ? Q.get( k ) !== '0' : d;
@@ -50,7 +50,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 
 	}
 	renderer.info.autoReset = false;
-	const statics = flag( 'freeze', true ) ? freezeStatics( renderer ) : { invalidate() {} };
+	const submit = flag( 'freeze', true ) ? createSubmit( renderer ) : { invalidate() {} };
 
 	let got = 0;
 	const wanted = [ ...SURFACES, ...extra ];
@@ -86,7 +86,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 
 	const scale = + Q.get( 'scale' ) || .75;
 	const M = createMaterials( surfaces, masks, { gi, sun, mipBias: Q.has( 'mip' ) ? + Q.get( 'mip' ) : Math.log2( scale ) } );
-	const world = new World( scene, assets, M.lib );
+	const world = createWorld( scene, assets, M.lib );
 	world.reach = + Q.get( 'reach' ) || 1;
 
 	const feat = { ...features };
@@ -100,7 +100,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	const engine = {
 		/** Called with dt at the start of every frame. */
 		before: [],
-		THREE, renderer, statics, scene, camera, sun, sky: sky.texture, gi, M, world, worlds: [ world ], assets, pipe,
+		THREE, renderer, submit, scene, camera, sun, sky: sky.texture, gi, M, world, worlds: [ world ], assets, pipe,
 
 		/** Draw one frame. */
 		frame( dt ) {
@@ -108,7 +108,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 			time += dt;
 			for ( const f of engine.before ) f( dt );
 			renderer.info.reset();
-			for ( const w of engine.worlds ) w.update( camera.position, camera );
+			for ( const w of engine.worlds ) updateWorld( w, camera.position, camera );
 			for ( const o of scene.children ) if ( ! o.placed ) o.updateMatrixWorld();
 			// The images of the new size appear in the course of a frame, some of them a frame later.
 			if ( resized ) resized --, pipe.renew();
@@ -122,7 +122,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 			renderer.setSize( w, h );
 			camera.aspect = w / h;
 			camera.updateProjectionMatrix();
-			statics.invalidate();
+			submit.invalidate();
 			resized = 3;
 
 		},
@@ -139,7 +139,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 				u.sunColor.value.copy( sunPower.value );
 
 			}
-			statics.invalidate();
+			submit.invalidate();
 
 		},
 

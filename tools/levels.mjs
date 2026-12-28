@@ -18,14 +18,14 @@ for ( const kind of kinds ) for ( const spot of at ) {
 	const r = await p.evaluate( async ( kind, s, x ) => {
 
 		const world = app.worlds[ 0 ], own = [], o = [];
-		for ( const bl of world.blocks ) for ( const c of bl.chunks ) if ( c.asset.replace( /\d+$/, '' ) === kind ) own.push( c );
+		for ( let c = 0; c < world.chunkCount; c ++ ) if ( world.chunkAsset[ c ].replace( /\d+$/, '' ) === kind ) own.push( c );
 		const c = new OffscreenCanvas( 160, 90 ), g = c.getContext( '2d', { willReadFrequently: true } );
 		for ( const [ down, fov ] of [ [ 35, 16 ], [ 18, 9 ], [ 7, 5 ] ] ) {
 
 			const row = [];
-			for ( let level = 0; level < own[ 0 ].levels.length; level ++ ) {
+			for ( let level = 0; level < world.chunk.levels[ own[ 0 ] ]; level ++ ) {
 
-				for ( const c of own ) c.lock = level;
+				for ( const c of own ) world.chunk.lock[ c ] = level;
 				app.setCamera( `at:${s},${x},3.4,0,${down},${fov}` );
 				await app.frames( 50 );
 				const sum = [ 0, 0, 0 ];

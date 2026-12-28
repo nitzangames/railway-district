@@ -133,13 +133,13 @@ await Promise.all( [
 
 			const r = await p.evaluate( async ( s ) => {
 
-				const cam = `at:${s},0,7.5,0,3,62`, B = app.worlds[ 0 ].blocks.filter( ( b ) => b.far ), at = B.map( ( b ) => b.far.at );
-				const near = await still( cam ), again = await still( cam ), on = B.filter( ( b ) => b.on && b.far.on );
+				const cam = `at:${s},0,7.5,0,3,62`, W = app.worlds[ 0 ], F = W.block, at = F.farAt.slice(), B = [ ...at.keys() ].filter( ( b ) => b < W.blockCount && at[ b ] > 0 );
+				const near = await still( cam ), again = await still( cam ), on = B.filter( ( b ) => F.on[ b ] && F.farOn[ b ] );
 				// One stretch more or less as a copy: the nearest that is one already goes back to its parts.
-				const d = ( b ) => b.far.box.distanceToPoint( app.camera.position ), first = on.sort( ( a, b ) => d( a ) - d( b ) )[ 0 ];
-				first.far.at = 1e6;
+				const c = app.camera.position, d = ( b ) => { const o = b * 6, q = F.farBox; return Math.hypot( ...[ c.x, c.y, c.z ].map( ( v, k ) => Math.max( q[ o + k ] - v, 0, v - q[ o + 3 + k ] ) ) ); }, first = on.sort( ( a, b ) => d( a ) - d( b ) )[ 0 ];
+				F.farAt[ first ] = 1e6;
 				const parts = await still( cam );
-				B.forEach( ( b, i ) => { b.far.at = at[ i ]; } );
+				F.farAt.set( at );
 				return { away: d( first ), quiet: compare( near, again ), seam: compare( near, parts ) };
 
 			}, s );

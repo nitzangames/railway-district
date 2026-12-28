@@ -60,7 +60,7 @@ try {
 
 			app.setCamera( c );
 			camera.aspect = w / h; camera.updateProjectionMatrix();
-			world.update( camera.position );
+			( await import( '/src/world/world.js' ) ).updateWorld( world, camera.position );
 			for ( const [ k, t ] of [ A, B ].entries() ) {
 
 				for ( const m of meshes ) m.material = mats[ k ][ m.userData.side ];

@@ -43,7 +43,7 @@ try {
 		await app.frames( 60 );
 
 	}, + opt.from || 0, + opt.seed || 3 );
-	if ( cdp ) { await cdp.send( 'Profiler.enable' ); await cdp.send( 'Profiler.setSamplingInterval', { interval: 500 } ); await cdp.send( 'Profiler.start' ); }
+	if ( cdp ) { await cdp.send( 'Profiler.enable' ); await cdp.send( 'Profiler.setSamplingInterval', { interval: 250 } ); await cdp.send( 'Profiler.start' ); }
 	const r = await page.evaluate( async ( seconds ) => {
 
 		const q = app.renderer.backend.device.queue, out = [], end = performance.now() + seconds * 1000;
