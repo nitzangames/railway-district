@@ -206,3 +206,25 @@ After the rebuild of the game (more trains, coins, dissolving detail levels), li
 | Rebuilt | 52 | 19.0 ms | 34.0 ms | 36.5 ms |
 | Light worked out only for what the first pass found in front (`once` in `src/render/pipeline.js`), lighter middle level of ballast | 60 | 16.0 ms | 33.8 ms | 60.9 ms |
 | The same, 22 s each, with the light baked again: seed 3 / seed 7 | 59 / 58 | 16.5 / 16.9 ms | 33.9 / 34.3 ms | 35.8 / 36.1 ms |
+
+## Refactoring to data-oriented design
+
+`main` holds the original, `refactor/dod` the refactored version (2026-12-28). Same machine as above, nothing else running, versions in alternating order.
+
+| | Original | Refactored |
+|---|---|---|
+| Rules of the game, per frame (Node, 21,600 frames, three rounds) | 11.6 µs | 4.8 µs |
+| Memory allocated by the rules, per frame | 2.8 KB | 0.16 KB |
+| Movement of one person, per frame | 19.0 µs | 15.7 µs |
+| Script per frame at 200 m, seed 3 (1280x720, waiting for the card after each frame; median of 240 frames, two rounds) | 12.4 / 12.6 ms | 9.0 / 8.7 ms |
+| Script per frame at 800 m, seed 5 | 11.5 / 11.1 ms | 7.5 / 7.5 ms |
+| Live, 1280x720: seed 3 / seed 7 | 70.9 / 72.0 pictures a second | 76.2 / 77.2 |
+| Live, 2560x1440: seed 3 (two rounds) / seed 7 | 68.0, 65.2 / 55.8 pictures a second | 68.8, 65.9 / 56.6 |
+
+- Rules and movement were never what cost time: about 0.05 of 12 ms. What is saved per frame comes from applying the same ideas to submission
+  (`src/render/submit.js`): lists of the draws that need something, one block's draws sharing one matrix, each source evaluated once per pass, the
+  skyline as one block instead of over 100 moving draws.
+- At 2560x1440 the live rate stays the same: the script then waits for the browser's graphics process and the card, which have the same draws to do.
+  Going faster there takes fewer draws or cheaper pictures, not faster script.
+- The result is the same game: 76 runs of the rules and three people's movement compared number by number, none different; positions of everything
+  on screen in 16 moments identical apart from the merged skyline, whose pictures differ by 0.25 of 255.
