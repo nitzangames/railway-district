@@ -2,7 +2,8 @@
 // smaller shadow maps, no mirroring and no motion blur. Everything that differs is decided by PHONE and the numbers here.
 // ?phone=1 shows it on any computer, ?phone=0 the full game on a phone.
 const asked = new URLSearchParams( globalThis.location?.search ?? '' ).get( 'phone' );
-export const PHONE = asked !== null ? asked !== '0' : typeof matchMedia === 'function' && matchMedia( '(pointer: coarse) and (hover: none)' ).matches;
+// Some phones say that they can hover, so the name of the browser counts as well. (An iPad calls itself a Mac there, and is told by its pointer.)
+export const PHONE = asked !== null ? asked !== '0' : typeof matchMedia === 'function' && ( matchMedia( '(pointer: coarse) and (hover: none)' ).matches || /Android|iPhone|iPad|iPod/.test( navigator.userAgent ) );
 
 /** What the picture consists of, at most and at first: pixels. It is made smaller if that is still too much, see game/fit.js. */
 export const PIXELS = 900000;
