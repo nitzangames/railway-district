@@ -27,8 +27,8 @@ npm run setup
 npm run dev
 ```
 
-`npm run setup` makes everything: surfaces and sky, models, people with their clothes, and the light. That takes about 25 minutes on an i7-7700K with an RTX 3060 Ti, 20 of them for draping the clothes of three people.
-A step that failed can be run again on its own, for example `npm run setup -- light` (the others are `surfaces`, `assets` and `people`).
+`npm run setup` makes everything: surfaces and sky, sounds, models, people with their clothes, and the light. That takes about 25 minutes on an i7-7700K with an RTX 3060 Ti, 20 of them for draping the clothes of three people.
+A step that failed can be run again on its own, for example `npm run setup -- light` (the others are `surfaces`, `sound`, `assets` and `people`).
 
 Then open `http://localhost:5199/`. The first start takes about half a minute.
 
@@ -47,6 +47,7 @@ Then open `http://localhost:5199/`. The first start takes about half a minute.
 | `↑`, `W` or `Space` | Jump; pressed just in front of a barrier, vault over it |
 | `↓` or `S` | Slide under low bars; in the air, come down at once |
 | `Esc` or `P` | Pause |
+| `M`, or the button at the bottom right | Sound on or off |
 
 Swiping and gamepads work too. Loading ramps lead up to the roofs of standing trains; from there it goes on over the gaps, across to the next train, and
 down again. Coins show a way that works. Three things help for a while: a magnet (coins come flying), spring boots (much higher jumps) and double points.
@@ -103,6 +104,7 @@ the vaulting hand. `node tools/film.mjs --speed=5.6 --do="1:jump()" --from=1 --t
 |---|---|
 | Textures, sky and the masks for wear | `npm run setup -- surfaces` |
 | Some textures | `sh tools/gen/textures.sh brick rust` |
+| Every sound, in about 5 seconds | `npm run setup -- sound` |
 | Every asset that is out of date | `.\assets` (all 138 take about 2 minutes on an i7-7700K) |
 | Some of them | `.\assets hopper pipes_* family:street --force` |
 | A variation of your own; reload the inspection page to see it, delete `public/gen/mesh/my_hopper.*` to drop it | `.\assets my_hopper=hopper_wagon load=empty "owner=NORTH QUARRY"` |
@@ -138,11 +140,12 @@ whether every one can be got through.
 | `tools/gen/catalog.py`, `make.py`, `build.py` | Which assets exist and with which parameters; builds what is out of date |
 | `tools/gen/meshdiff.py` | Tells whether a change in generator code changed what it makes |
 | `tools/gen/recipes.py`, `tools/gen/emblems.py` | Height-first texture recipes; the faces of the coin and the 2x sign |
+| `tools/gen/sound.py` | Everything one hears, calculated from noise and tones: steps, stones, sheet metal, coins, trains, the watchman's whistle and voice, the places and their echoes. `--sheet oi horn` draws them, `--wav folder` writes them out |
 | `tools/gen/gi.py` | Path-traced light volume and reference renders |
 | `src/engine.js` | What all pages share: renderer, sky, light, materials, frame loop |
 | `src/inspect` | The inspection page |
 | `src/sim` | The game without pictures: numbers to tune (`balance.js`), the state of a run (`gameData.js`), and functions that change it (`…Logic.js`). See below |
-| `src/game` | The game page: the one loop (`main.js`), what is kept between runs (`metaData.js`), and everything seen, heard or pressed (`board.js` and what it calls). `dust.js` is what feet kick up; `?dust=0` leaves it out, `tools/kicks.mjs` films it |
+| `src/game` | The game page: the one loop (`main.js`), what is kept between runs (`metaData.js`), and everything seen, heard or pressed (`board.js` and what it calls). `dust.js` is what feet kick up; `?dust=0` leaves it out, `tools/kicks.mjs` films it. `sound.js` decides what is heard when, how loud (`MIX`) and from where, `speaker.js` plays it |
 | `src/character` | Rig, gait, poses and movement, skin and cloth materials, the movement studio, the run along the platform (`ride.js`) |
 | `tools/gen/human` | The person: skeleton, body, garments and cloth simulation, shoes, hands, face |
 | `src/world` | Layouts (pure data), the endless line made from them (`line.js`), and the instanced, level-of-detail renderer (`world.js`) |
@@ -150,6 +153,7 @@ whether every one can be got through.
 | `tools/shot.mjs`, `tools/diff.mjs`, `tools/crop.mjs`, `tools/check-live.mjs`, `tools/check-inspect.mjs` | Captures, image comparison, enlarged crops, interaction checks for the review scene and the inspection page |
 | `tools/check-game.mjs`, `tools/check-camera.mjs`, `tools/check-play.mjs`, `tools/profile.mjs` | Rules test without pictures, the camera followed through whole runs (jolts, trains and bridges in its way, runner in view), a run through the game page as a person would play it, frame times during play (`--live` for what really arrives on screen) |
 | `tools/check-jumps.mjs` | Whether legs, feet and hips move smoothly through every kind of jump and landing, at 60, 144 and 200 pictures a second (`--name=watchman`, `--only=5 --trace`) |
+| `tools/check-sound.mjs` | Plays whole runs through the real mixer faster than life, writes them to `shots/sound_*.wav` and measures them: loudness, clipping, clicks in loops, whether every event and step is heard |
 | `tools/check-steps.mjs`, `tools/tune-steps.mjs` | Whether every step is smooth, also in slow motion; looks for better knee and hip timing in `src/character/gait.js` |
 | `tools/check-motion.mjs`, `tools/check-studio.mjs`, `tools/film.mjs` | Movement tests, interaction check for the studio and the run along the platform, film strips |
 | `tools/zfight.mjs` | Finds surfaces that overlap closely enough to flicker |
@@ -160,10 +164,11 @@ whether every one can be got through.
 | `tools/levels.mjs` | Tone of each detail level of an asset at the same places, for matching them |
 | `tools/check-submit.mjs` | Whether `src/render/submit.js` forgets to send anything: three.js evaluates every draw again in full and must find nothing new |
 | `tools/passes.mjs` | What each render pass costs the graphics card in play |
-| `tools/web/pack.mjs`, `build.mjs`, `serve.mjs`, `check.mjs`, `check-live.mjs` | The published version: packs the generated files (645 MB to 153 MB), builds `dist/web`, serves it, compares it with the original, plays it on a site as a visitor |
+| `tools/web/pack.mjs`, `build.mjs`, `serve.mjs`, `check.mjs`, `check-live.mjs` | The published version: packs the generated files (655 MB to 160 MB), builds `dist/web`, serves it, compares it with the original, plays it on a site as a visitor |
 | `tools/check-watchman.mjs`, `tools/check-start.mjs`, `tools/check-joins.mjs` | The watchman through whole runs; late frames in the first seconds (`--cold`: like a first visit); buildings of neighbouring stretches that stand inside each other |
 | `tools/web/check-board.mjs` | The leaderboard on a local copy of the site with a stand-in database. On the live site only with `--look`, which sends nothing |
 | `tools/trailer/` | The trailer. `shots.js` is the shot list, `film.mjs` draws it frame by frame (`--look`: contact sheet only), `sound.py` calculates music and effects, `join.mjs` puts them together, `check.mjs` plays the result. Finished films are in `trailer/` |
+| `tools/preview.mjs` | The short silent film for PlayHarmony's page, at most 1 MiB -> `release/preview.mp4` (`--look`: pictures only) |
 | `docs/quality-backlog.md` | Visual review: open and fixed weaknesses, measurements |
 
 ### How the code is organised
@@ -176,8 +181,8 @@ use those to its right: **Game** → **Board** → **Logic** → **Balance** and
 | Balance | `src/sim/balance.js` | Numbers to tune. Never changes while the game runs |
 | GameData | `src/sim/gameData.js`, `src/character/motionData.js` | All state, as parallel arrays and counts, allocated once. A thing is an index, not an object |
 | Logic | `src/sim/*Logic.js`, `src/character/motionLogic.js` | Functions only. The only code that changes GameData. No page, no pictures, no allocation per step; steps of 1/120 s, repeatable from a seed |
-| Board | `src/game/board.js` and what it calls, `src/world` | Pictures and input. Reads GameData, never changes it |
-| MetaData | `src/game/metaData.js` | Best run and coins, kept between runs |
+| Board | `src/game/board.js` and what it calls, `src/game/sound.js`, `src/world` | Pictures, sound and input. Reads GameData, never changes it |
+| MetaData | `src/game/metaData.js` | Best run, coins and whether sound is wanted, kept between runs |
 | Game | `src/game/main.js` | Owns the data and the one loop: input, logic, pictures |
 
 The scenery follows the same pattern: blocks, slices and chunks are rows in typed arrays (`src/world/world.js`). The few classes left extend

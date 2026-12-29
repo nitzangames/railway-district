@@ -11,13 +11,15 @@ import { distance, pressKey, resetGame, score, startRun, trip, updateGame } from
 import { stretchAt } from '../sim/routeLogic.js';
 import { pilot } from '../sim/pilot.js';
 import { BOARD_ASSETS, clearBoard, createBoard, showAll, tellBoard, updateBoard } from './board.js';
-import { ANY_KEY, createInput, GO, PAUSE, pollPads, TAP } from './input.js';
+import { ANY_KEY, createInput, GO, PAUSE, pollPads, SOUND, TAP } from './input.js';
 import { createFit } from './fit.js';
 import { createLeaderboard } from './leaderboard.js';
-import { keepRun, loadMetaData } from './metaData.js';
+import { cheer, clearSound, createSound, fetchSounds, giveSounds, openSound, readySound, sleepSound, switchSound, updateSound, wakeSound } from './sound.js';
+import { keepRun, keepSound, loadMetaData } from './metaData.js';
 
 const auto = Q.has( 'auto' ), fixed = Q.has( 'w' ), loading = createLoading( ! auto );
 const fit = createFit( () => engine.resize() );
+const sounds = ! auto || Q.has( 'sound' ) ? fetchSounds() : null;
 const [ engine, runner, watchman ] = await Promise.all( [
 	createEngine( { loading, names: BOARD_ASSETS, volume: SLOTS, surfaces: [ ...new Set( [ ...PERSON_SURFACES, ...PICKUP_SURFACES ] ) ], features: { haze: [ 140, 285 ], air: Q.get( 'dust' ) !== '0' }, size: () => fixed ? [ + Q.get( 'w' ), + Q.get( 'h' ) ] : fit.size() } ),
 	loadPerson( Q.get( 'person' ) || undefined, ! Q.has( 'full' ) ),
@@ -32,6 +34,7 @@ const newSeed = () => + Q.get( 'seed' ) || 1 + Math.floor( Math.random() * 1e6 )
 const gd = allocateGameData(), md = loadMetaData();
 resetGame( gd, newSeed() );
 const board = createBoard( engine, gd, runner, watchman, ! auto || Q.has( 'hud' ) ), { hud, line, cam } = board;
+const sound = createSound( board.person, board.chaser.person, md.sound );
 let time = 0, over = 0, paused = false, kept = false, playing = null;		// seconds on the clock, and since the run ended; numbers of this run are kept; who plays, if nobody does
 // Runs played by the pilot, or on a line somebody picked, don't count.
 const leaders = auto ? null : createLeaderboard(), honest = () => ! playing && ! Q.has( 'seed' );
@@ -52,6 +55,7 @@ function reset( seed = newSeed() ) {
 
 	resetGame( gd, seed );
 	clearBoard( board, gd );
+	clearSound( sound, gd );
 	over = 0;
 	kept = false;
 	updateBoard( board, gd, 0, time );
@@ -70,6 +74,7 @@ function step( dt ) {
 	tellBoard( board, gd );
 	if ( gd.state === STATE.OVER && ( over += dt ) > ( gd.caught ? 2.1 : 1.7 ) ) finish();
 	updateBoard( board, gd, dt, time );
+	updateSound( sound, gd, dt, line.shift, camera );
 
 }
 
@@ -79,6 +84,7 @@ function finish() {
 	if ( kept ) return;
 	kept = true;
 	const points = score( gd ), metres = Math.floor( distance( gd ) ), record = keepRun( md, points, gd.coins );
+	if ( record && honest() ) cheer( sound );
 	if ( leaders && points > 0 && honest() ) ask( leaders.send( points, { distance: metres, coins: gd.coins } ), 'Adding your run…', 'It can’t be reached right now, so this run isn’t on it.' );
 	hud.show( 'over', { score: points, record, caught: gd.caught, best: md.best, purse: md.purse, coins: gd.coins, distance: metres } );
 
@@ -87,13 +93,14 @@ function finish() {
 /** Space, Enter or a tap: what it means depends on where we are. False if it means nothing here. */
 function go() {
 
-	if ( paused ) { paused = false; hud.show( 'play' ); return true; }
+	if ( paused ) { paused = false; sleepSound( sound, false ); hud.show( 'play' ); return true; }
 	if ( gd.state === STATE.READY ) { unasked(); startRun( gd ); hud.show( 'play' ); return true; }
 	if ( gd.state === STATE.OVER ) { if ( over > .8 ) { finish(); unasked(); reset(); startRun( gd ); cam.mix = .55; hud.show( 'play' ); } return true; }
 	return false;
 
 }
-const pause = () => { if ( gd.state !== STATE.RUN ) return; paused = ! paused; hud.show( paused ? 'pause' : 'play' ); };
+const pause = () => { if ( gd.state !== STATE.RUN ) return; paused = ! paused; sleepSound( sound, paused ); hud.show( paused ? 'pause' : 'play' ); };
+function toggleSound() { md.sound = ! md.sound; keepSound( md ); switchSound( sound, md.sound ); hud.sound( md.sound ); }
 
 /** What has been pressed since the last frame, in order. */
 function obey( input ) {
@@ -103,6 +110,7 @@ function obey( input ) {
 
 		const c = input.commands[ i ], meant = c & GO ? go() : false;
 		if ( c & PAUSE ) pause();
+		if ( c & SOUND ) toggleSound();
 		if ( meant && c & TAP ) input.swiping = false;
 		if ( ! meant && c & ANY_KEY && ! paused ) pressKey( gd, c & ANY_KEY );
 
@@ -136,11 +144,13 @@ function setCamera( name ) {
 		paused = false;
 		if ( seed !== gd.seed || distance( gd ) > metres - 20 || gd.state === STATE.OVER ) reset( seed );
 		playing = pilot;
+		sound.hush = true;
 		if ( metres > 0 ) { startRun( gd ); hud.show( 'play' ); }
 		while ( gd.state === STATE.RUN && distance( gd ) < metres - 12 ) { pilot( gd ); updateGame( gd, 1 / 60 ); }
 		// The last stretch with everything along, so that body and camera are in full swing.
 		board.heard = gd.eventHead;
 		for ( let i = 0; i < 600 && ( metres === 0 ? i < 60 : gd.state === STATE.RUN && distance( gd ) < metres ); i ++ ) step( 1 / 60 );
+		sound.hush = false;
 
 	}
 	pipe.cut();
@@ -156,17 +166,23 @@ await pipe.compile( ( share ) => loading.to( .5 + .46 * share, null, .6 ), every
 engine.worlds = [ world ];
 showAll( board, false );
 reset();
+if ( sounds ) giveSounds( sound, await sounds );
+if ( ! auto ) readySound( sound, document.hidden );
 window.app = Object.assign( engine, board, {
-	gd, md, board, setCamera, reset, go, step,
+	gd, md, board, sound, openSound: ( ctx ) => openSound( sound, ctx ), setCamera, reset, go, step,
 	// For tools, which know nothing of modules.
 	distance: () => distance( gd ), score: () => score( gd ), trip: () => trip( gd ), stretch: ( n ) => STRETCHES[ stretchAt( gd, n ) ], moveLine: ( z, cameraZ ) => updateLine( line, gd, z, cameraZ ),
-	play( f ) { playing = f; }
+	play( f ) { playing = f; }, press: ( key ) => pressKey( gd, key )
 } );
 engine.before.push( ( dt ) => { if ( auto ) step( dt ); } );
 
 if ( ! auto ) {
 
-	const input = createInput();
+	const input = createInput(), wake = () => wakeSound( sound );
+	for ( const e of [ 'keydown', 'pointerdown', 'pointerup' ] ) addEventListener( e, wake, true );
+	document.addEventListener( 'visibilitychange', () => sleepSound( sound, document.hidden || paused ) );
+	hud.onSound( toggleSound );
+	hud.sound( md.sound );
 	addEventListener( 'blur', () => { if ( gd.state === STATE.RUN && ! paused ) pause(); } );
 	if ( ! fixed ) addEventListener( 'resize', () => { fit.again(); engine.resize(); } );
 	if ( Q.has( 'pilot' ) ) playing = pilot;

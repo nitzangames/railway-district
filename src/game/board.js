@@ -15,7 +15,7 @@ import { createGameCamera, resetCamera, updateCamera } from './camera.js';
 import { createHud } from './hud.js';
 
 export const BOARD_ASSETS = [ ...new Set( [ ...SEGMENT_ASSETS, ...THING_ASSETS, ...GEAR_ASSETS, ...DUST_ASSETS, 'coin' ] ) ];
-const SILENT = { show() {}, numbers() {}, say() {}, powers() {}, board() {} };
+const SILENT = { show() {}, numbers() {}, say() {}, powers() {}, board() {}, sound() {}, onSound() {} };
 
 /** runner, watchman: loaded people. words: with writing over the picture. */
 export function createBoard( engine, gd, runner, watchman, words ) {

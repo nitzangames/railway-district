@@ -10,12 +10,16 @@ const ICONS = {
 };
 /** Seconds before the end from which a timer warns. */
 const WARN = 2;
-const KEYS = '<dl><div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>change track</dd></div><div><dt><kbd>↑</kbd> or <kbd>Space</kbd></dt><dd>jump, vault; run up the ramps onto the trains</dd></div><div><dt><kbd>↓</kbd></dt><dd>slide; in the air, down at once</dd></div><div><dt><kbd>Esc</kbd></dt><dd>pause</dd></div></dl>';
+const KEYS = '<dl><div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>change track</dd></div><div><dt><kbd>↑</kbd> or <kbd>Space</kbd></dt><dd>jump, vault; run up the ramps onto the trains</dd></div><div><dt><kbd>↓</kbd></dt><dd>slide; in the air, down at once</dd></div><div><dt><kbd>Esc</kbd></dt><dd>pause</dd></div><div><dt><kbd>M</kbd></dt><dd>sound on or off</dd></div></dl>';
+const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.2h3.6L12.4 5v14l-4.8-4.2H4z" fill="currentColor"/><path class="waves" d="M15.4 9a4.4 4.4 0 0 1 0 6M17.8 6.6a7.8 7.8 0 0 1 0 10.8"/><path class="cross" d="M15.6 9.6l4.8 4.8M20.4 9.6l-4.8 4.8"/></svg>';
 
 export function createHud() {
 
-	const root = make( 'hud' ), top = make( 'top', '<div class="score"><b></b><span class="times"></span></div><div class="coins"><i></i><b></b></div>' ), powers = make( 'powers', POWERS.map( ( p ) => `<div><svg viewBox="0 0 100 100"><circle class="back" cx="50" cy="50" r="44"/>${ICONS[ p.name ]}<circle class="left" cx="50" cy="50" r="44" pathLength="1"/></svg><span>${p.label}</span></div>` ).join( '' ) ), note = make( 'note' ), panel = make( 'panel' ), board = make( 'board' );
-	root.append( top, powers, note, panel, board );
+	const root = make( 'hud' ), top = make( 'top', '<div class="score"><b></b><span class="times"></span></div><div class="coins"><i></i><b></b></div>' ), powers = make( 'powers', POWERS.map( ( p ) => `<div><svg viewBox="0 0 100 100"><circle class="back" cx="50" cy="50" r="44"/>${ICONS[ p.name ]}<circle class="left" cx="50" cy="50" r="44" pathLength="1"/></svg><span>${p.label}</span></div>` ).join( '' ) ), note = make( 'note' ), panel = make( 'panel' ), board = make( 'board' ), speaker = document.createElement( 'button' );
+	speaker.className = 'speaker';
+	speaker.type = 'button';
+	speaker.innerHTML = SPEAKER;
+	root.append( top, powers, note, panel, board, speaker );
 	document.body.append( root );
 	const score = top.querySelector( '.score b' ), times = top.querySelector( '.times' ), coins = top.querySelector( '.coins b' ), purse = top.querySelector( '.coins' ), dials = [ ...powers.children ], rings = dials.map( ( e ) => e.querySelector( '.left' ) );
 	/** What is written there now. */
@@ -59,6 +63,9 @@ export function createHud() {
 			if ( b.mine ) line( `Your best run is number ${b.mine.rank.toLocaleString( 'en' )} of ${b.total.toLocaleString( 'en' )}.` );
 
 		},
+		/** The button for the sound, and what it shows. */
+		onSound( f ) { speaker.addEventListener( 'click', ( e ) => { f(); if ( e.detail ) speaker.blur(); } ); },
+		sound( on ) { speaker.classList.toggle( 'off', ! on ); speaker.setAttribute( 'aria-pressed', on ); speaker.setAttribute( 'aria-label', 'Sound' ); speaker.title = on ? 'Sound is on (M)' : 'Sound is off (M)'; },
 		/** Text is only made of a number when it is another one than last time. */
 		numbers( points, got, worth ) {
 

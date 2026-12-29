@@ -21,7 +21,8 @@ plus close orbits. Each entry names the system at fault, because that is where t
 | 12 | Loading takes 20 to 25 s, most of it building shaders | game | Three.js builds 440 shader pairs in script | Fewer material variants |
 | 13 | Only nine different stretches; attentive players will recognise them | game, after a few minutes | Content | More stretches, or parts swapped by seed (each needs its own light bake) |
 | 14 | The low bar covers the runner's head for a moment while they slide under it | game | Camera | Higher camera since the rebuild; fade the bar if it still bothers |
-| 15 | No sound | game | Not asked for so far | The trailer's calculated effects (`tools/trailer/sound.py`) could be a start |
+| 15 | The balance of the sounds was set by measuring. The player likes it ("sounds great"); single sounds may still want changing | game | Set without ears | Balance after listening: `MIX` in `src/game/sound.js`; voice in `tools/gen/sound.py` |
+| 24 | No music | game | Not asked for so far | The trailer's calculated music could be a start |
 | 19 | The boards above shops may change colour between detail levels | game | `city_building` draws random numbers for letters only at the finest level, which shifts the ones after | Own random stream for the letters |
 | 20 | Scores are reported by the browser and can be faked | leaderboard | Same as on all PlaySDK boards | Send seed and key presses along and replay the run on the server; the simulation repeats exactly |
 | 17 | The published version takes about 36 s to load on a first visit here: 153 MB, then the shaders | nitzan.games, PlayHarmony | Size of the light and texture files | Smaller light volumes; load distant stretches while playing |
@@ -32,6 +33,11 @@ plus close orbits. Each entry names the system at fault, because that is where t
 
 ## Fixed
 
+- **The game was silent** (2026-12-29). `tools/gen/sound.py` calculates 44 sounds in 96 versions (9.7 MB, 7.2 MB packed), `src/game/sound.js` plays them by what bodies, events and trains do:
+  - Whole runs through the real mixer (`tools/check-sound.mjs`): -18 to -21 LUFS while running, -32 to -34 when only the place is heard, highest point .92, at most 12 of 28 channels in use, every event and every step heard.
+  - Frames: 16.68 ms with and without at 1600 x 900, none late. Setting it up takes 67 ms and is done behind the loading screen.
+  - Long rows of coins hammered one very high note; now they climb a scale and then play softly around its end.
+  - Found on the way: a jump pressed just before landing happens within one picture (2,413 of 2,666 when pressing eagerly) and had no sound and *no dust*. Both look for it now (`again` in `sound.js` and `dust.js`).
 - **Seven complaints about the trailer, all of them about the game too** (2026-12-29, seen by the player):
   - *The watchman teleports in* (0:13): the shot put them on the spot 9 m away in mid-picture. They now come running from 15 m behind the camera (`shout` in `tools/trailer/shots.js`).
   - *They run on the rail*: `CHASE.beside` was .74 m from the middle of the track, the rail is at .72 to .79. Now .50, boots inside the rail. So that they do not cover the runner, the camera moves up to .95 m to the other side as far as trains alongside leave room (`free` in `src/game/camera.js`). `check-camera.mjs`: covered in 0 % of frames, as before; in the stumbling test (`--clumsy`) 9.3 %, before 2.9 %.

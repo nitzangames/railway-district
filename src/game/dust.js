@@ -319,17 +319,19 @@ function watch( dust, gd, w, dt, shift ) {
 
 	const v = gd.view, me = w.who, { rig, motion, group } = w.person, P = rig.P, act = v.act[ me ], was = w.act, vx = v.vx[ me ], vz = v.vz[ me ], speed = Math.hypot( vx, vz ), fast = clamp( speed / 15, 0, 1.2 ), ground = v.ground[ me ], hard = w.heavy;
 	const X = group.position.x, Y = group.position.y, Z = group.position.z - shift, hip = rig.id.pelvis * 3;
+	// Down and off again between two pictures.
+	const again = was === ACT.AIR && act === ACT.AIR && w.fall > 2.5 && v.vy[ me ] > 2;
 	if ( was >= 0 ) {
 
 		const onfoot = act === ACT.RUN || act === ACT.STUMBLE || act === ACT.CAUGHT;
-		if ( act === ACT.AIR && was !== ACT.AIR && v.vy[ me ] > 2 ) {
+		if ( act === ACT.AIR && ( was !== ACT.AIR || again ) && v.vy[ me ] > 2 ) {
 
 			// Off the ground: what was under the foot is thrown back.
 			const t = rig.side[ motion.lead ].toe * 3;
 			kick( dust, gd, KICK.jump, X + P[ t ], ground, Z + P[ t + 2 ], hard * ( v.vy[ me ] > 12 ? 1.5 : .8 + .3 * fast ), vx, vz, 0, 1.2 * fast );
 
 		}
-		if ( was === ACT.AIR && act !== ACT.AIR && w.fall > 2.5 ) {
+		if ( was === ACT.AIR && ( act !== ACT.AIR || again ) && w.fall > 2.5 ) {
 
 			const much = hard * clamp( w.fall / 10, .35, 1.75 );
 			kick( dust, gd, KICK.land, v.x[ me ], ground, v.z[ me ] - .12, much, vx, vz );
@@ -360,7 +362,7 @@ function watch( dust, gd, w, dt, shift ) {
 	}
 	w.low = act >= ACT.FALL ? P[ hip + 1 ] + Y - ground : 9;
 	// The speed at which they come down is over when they are down.
-	w.fall = act === ACT.AIR ? Math.max( was === ACT.AIR ? w.fall : 0, - v.vy[ me ] ) : 0;
+	w.fall = act === ACT.AIR ? Math.max( was === ACT.AIR && ! again ? w.fall : 0, - v.vy[ me ] ) : 0;
 	w.act = act;
 
 }

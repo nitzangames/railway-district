@@ -23,6 +23,9 @@ try {
 	await key( 'Space' ); await wait( 700 );
 	let a = await now();
 	expect( a.mode === 'play' && a.state === STATE.RUN && a.far > 1, 'Space starts the run' );
+	const heard = () => p.evaluate( () => { const s = app.sound.speaker; return s ? { state: s.ctx.state, played: s.played, volume: s.out.gain.value, wind: s.loops[ 7 ].gain.value } : {}; } );
+	let h = await heard();
+	expect( h.state === 'running' && h.played > 2 && h.wind > .01, `the first key lets it be heard: ${h.played} sounds after ${a.far.toFixed( 0 )} m` );
 	await key( 'ArrowLeft' ); await wait( 700 );
 	let c = await now(); expect( c.x < a.x - 1.5, `left arrow changes lane: ${a.x.toFixed( 1 )} to ${c.x.toFixed( 1 )} m` );
 	await key( 'KeyD' ); await wait( 700 );
@@ -35,8 +38,14 @@ try {
 	await key( 'Escape' ); await wait( 200 );
 	a = await now(); await wait( 500 ); c = await now(); await pic( 'pause' );
 	expect( c.mode === 'pause' && c.far === a.far, 'Esc pauses' );
+	expect( ( await heard() ).state === 'suspended', 'and is silent' );
 	await key( 'Space' ); await wait( 500 );
 	expect( ( await now() ).far > c.far, 'Space carries on' );
+	h = await heard(); expect( h.state === 'running' && h.volume === 1, 'and is heard again' );
+	await key( 'KeyM' ); await wait( 400 ); h = await heard();
+	expect( h.state === 'suspended' && await p.evaluate( () => localStorage.getItem( 'railway-district.sound' ) === 'off' && document.querySelector( '.speaker' ).classList.contains( 'off' ) ), 'M turns the sound off, and that is remembered' );
+	await p.click( '.speaker' ); await wait( 400 ); h = await heard();
+	expect( h.state === 'running' && h.volume > .99 && await p.evaluate( () => localStorage.getItem( 'railway-district.sound' ) === 'on' && app.gd.state === 1 ), 'the button turns it on again' );
 	expect( await until( () => document.querySelector( '.hud' ).dataset.mode === 'over', 40000 ), 'doing nothing ends the run' );
 	await wait( 900 ); await pic( 'over' ); console.log( '    ', ( await now() ).panel );
 	await key( 'Space' ); await wait( 900 );

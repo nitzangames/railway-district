@@ -126,10 +126,10 @@ async function model( key ) {
 }
 
 // ---- light, sky, masks
-async function block( key, stride ) {
+async function block( key, stride, kind = 'light' ) {
 
 	const b = fs.readFileSync( `${GEN}/${key}` ), body = stride ? pack( b, b.length / stride, stride ) : b;
-	write( 'light', key, await deflate( container( { stride, count: b.length / ( stride || 1 ), size: body.length }, [ body ] ), { level: 9 } ), b.length );
+	write( kind, key, await deflate( container( { stride, count: b.length / ( stride || 1 ), size: body.length }, [ body ] ), { level: 9 } ), b.length );
 
 }
 
@@ -159,8 +159,8 @@ if ( stale.length ) {
 }
 
 const kinds = json( 'gi/segments.json' );
-for ( const p of [ 'gi/segments.json', 'sky.json', 'tex/masks.json' ] ) index.json[ p ] = json( p );
-await Promise.all( [ each( models, 3, model ), each( surfaces, 1, texture ), ( async () => { for ( const k of kinds.kinds ) await block( `gi/${k}.bin`, 8 ); await block( 'sky.bin', 4 ); await block( 'tex/masks.bin', 0 ); } )() ] );
+for ( const p of [ 'gi/segments.json', 'sky.json', 'tex/masks.json', 'sound.json' ] ) index.json[ p ] = json( p );
+await Promise.all( [ each( models, 3, model ), each( surfaces, 1, texture ), ( async () => { for ( const k of kinds.kinds ) await block( `gi/${k}.bin`, 8 ); await block( 'sky.bin', 4 ); await block( 'tex/masks.bin', 0 ); await block( 'sound.bin', 0, 'sound' ); } )() ] );
 fs.writeFileSync( `${WEB}/index.json`, JSON.stringify( index ) );
 let a = 0, b = 0;
 for ( const k in now ) { a += was[ k ]; b += now[ k ]; console.log( `${k.padEnd( 9 )} ${( was[ k ] / 1e6 ).toFixed( 1 ).padStart( 6 )} MB -> ${( now[ k ] / 1e6 ).toFixed( 1 ).padStart( 6 )} MB` ); }

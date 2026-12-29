@@ -62,6 +62,9 @@ try {
 	await p.keyboard.press( 'ArrowLeft' );
 	await wait( 500 );
 	console.log( 'left arrow works:', await f.evaluate( ( x ) => app.gd.view.x[ 0 ] !== x, x ) );
+	const sound = await f.evaluate( () => { const s = app.sound?.speaker; return s ? { state: s.ctx.state, played: s.played } : null; } );
+	console.log( 'heard:', JSON.stringify( sound ) );
+	if ( sound?.state !== 'running' || ! ( sound.played > 1 ) ) bad ++;
 	const ms = await f.evaluate( () => new Promise( ( r ) => {
 
 		const first = performance.now();

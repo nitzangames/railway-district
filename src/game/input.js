@@ -2,8 +2,8 @@
 import { KEY } from '../sim/gameData.js';
 
 /** A command is one of KEY, or GO (start, again, carry on), or both: then the key counts if there was nothing to start. TAP: a GO that may become a swipe. */
-export const GO = 8, PAUSE = 16, TAP = 32, ANY_KEY = 7;
-const KEYS = { ArrowLeft: KEY.LEFT, KeyA: KEY.LEFT, ArrowRight: KEY.RIGHT, KeyD: KEY.RIGHT, ArrowUp: KEY.UP | GO, KeyW: KEY.UP | GO, Space: KEY.UP | GO, ArrowDown: KEY.DOWN, KeyS: KEY.DOWN, Enter: GO, Escape: PAUSE, KeyP: PAUSE };
+export const GO = 8, PAUSE = 16, TAP = 32, SOUND = 64, ANY_KEY = 7;
+const KEYS = { ArrowLeft: KEY.LEFT, KeyA: KEY.LEFT, ArrowRight: KEY.RIGHT, KeyD: KEY.RIGHT, ArrowUp: KEY.UP | GO, KeyW: KEY.UP | GO, Space: KEY.UP | GO, ArrowDown: KEY.DOWN, KeyS: KEY.DOWN, Enter: GO, KeyM: SOUND, Escape: PAUSE, KeyP: PAUSE };
 const MOST = 16, SWIPE = 28;		// commands per frame; pixels
 /** Gamepad: a bit for each command, and what it stands for. */
 const PAD = [ KEY.LEFT, KEY.RIGHT, KEY.UP | GO, KEY.DOWN, PAUSE ];

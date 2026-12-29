@@ -42,6 +42,11 @@ canvas{display:block;width:100%!important;height:100%!important}
 .hud .note.danger{font-size:24px;color:#ff8a70}
 .hud .note.shout.on,.hud .note.danger.on{animation-duration:1.7s}
 @keyframes note{0%{opacity:0;transform:translateY(10px)}15%,60%{opacity:1;transform:none}100%{opacity:0;transform:translateY(-8px)}}
+.hud .speaker{position:absolute;right:30px;bottom:24px;width:44px;height:44px;padding:9px;border:0;border-radius:50%;background:#14110e8c;color:#efe9df;pointer-events:auto;cursor:pointer;opacity:.95;transition:opacity .4s}
+.hud .speaker:hover,.hud .speaker:focus-visible{opacity:1;background:#14110ed0}.hud .speaker:focus-visible{outline:2px solid #f4bd76;outline-offset:2px}
+.hud[data-mode=play] .speaker:not(:hover):not(:focus-visible){opacity:.42}
+.hud .speaker svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.hud .speaker .cross,.hud .speaker.off .waves{display:none}.hud .speaker.off .cross{display:inline}
 .hud .panel{position:absolute;left:clamp(24px,7vw,120px);top:50%;transform:translateY(-50%);width:min(420px,84vw);opacity:0;transition:opacity .35s}
 .hud[data-mode=play] .panel{opacity:0}
 .hud:not([data-mode=play]) .panel{opacity:1}
@@ -68,7 +73,7 @@ canvas{display:block;width:100%!important;height:100%!important}
 .hud dl{margin:0;display:grid;gap:7px}.hud dl div{display:grid;grid-template-columns:132px 1fr;align-items:center}
 .hud dt,.hud dd{margin:0;color:#d8cfc2}
 .hud kbd{display:inline-block;min-width:1.1em;padding:1px 7px;margin-right:4px;border:1px solid #efe9df80;border-radius:4px;font:inherit;font-size:.88em;text-align:center;color:#efe9df}
-@media (max-width:860px){.hud .board{top:auto;bottom:18px;left:24px;right:24px;width:auto;transform:none}.hud .board tr:nth-child(n+4):not(.me){display:none}.hud .panel{top:36%}}
+@media (max-width:860px){.hud .speaker{top:58px;bottom:auto;right:18px}.hud .board{top:auto;bottom:18px;left:24px;right:24px;width:auto;transform:none}.hud .board tr:nth-child(n+4):not(.me){display:none}.hud .panel{top:36%}}
 @media (max-width:700px){.hud .top{inset:16px 18px auto}.hud .top b{font-size:26px}.hud .powers{top:14px;gap:12px}.hud .powers svg{width:62px}}
 @media (prefers-reduced-motion:reduce){.hud *{animation-duration:.01s!important;transition:none!important}.hud .powers .on.last{animation:none!important}.hud .note.on{opacity:1}}
 </style>

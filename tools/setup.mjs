@@ -1,5 +1,5 @@
-// Makes everything in public/gen from code, in the right order. Needed once after cloning. node tools/setup.mjs [surfaces assets people light]
-// Without arguments all four steps run. A step can be run again on its own; assets and clothes that are up to date are not made twice.
+// Makes everything in public/gen from code, in the right order. Needed once after cloning. node tools/setup.mjs [surfaces sound assets people light]
+// Without arguments all five steps run. A step can be run again on its own; assets and clothes that are up to date are not made twice.
 // Blender 5 is looked for in its usual place. Otherwise set BLENDER to the program and BLENDER_PY to the Python that comes with it.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -34,6 +34,7 @@ const steps = {
 		console.log( '  sky' );
 
 	},
+	sound: () => run( 'sound', python, [ 'tools/gen/sound.py' ] ),
 	assets: () => run( 'assets', process.execPath, [ 'tools/assets.mjs' ] ),
 	async people() { for ( const who of [ 'runner', 'watchman', 'courier' ] ) await run( who, process.execPath, [ 'tools/person.mjs', who ] ); },
 	async light() {
