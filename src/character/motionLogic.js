@@ -202,17 +202,31 @@ function aim( mo, s, t, S, me ) {
 
 }
 
+/** After a jump a foot comes down where its leg gets to with the knee still a little bent; further ahead, the hips would have to drop to it at once. */
+function within( mo, s, t, S, me, yaw ) {
+
+	const { rig, now } = mo, l = rig.legs.far * .982;
+	hips( mo, hp, hq, now, mo.yaw, S.x[ me ] + travel( mo, S, me, 0, t ), aimed[ 1 ], S.z[ me ] + travel( mo, S, me, 1, t ) );
+	turn( v3, 0, hq, 0, rig.off, rig.side[ s ].thigh * 3 );
+	planted( mo, v6, aimed, yaw, roll( mo, 0 ), s );
+	const dx = v6[ 0 ] - hp[ 0 ] - v3[ 0 ], dy = v6[ 1 ] - hp[ 1 ] - v3[ 1 ], dz = v6[ 2 ] - hp[ 2 ] - v3[ 2 ], far = Math.hypot( dx, dz ), most = Math.sqrt( Math.max( l * l - dy * dy, .0025 ) );
+	if ( far > most ) { aimed[ 0 ] -= dx * ( 1 - most / far ); aimed[ 2 ] -= dz * ( 1 - most / far ); }
+
+}
+
 /** Pose of the leg at its next contact and just after, so that it arrives moving with the ground. */
 function contact( mo, s, t, S, me ) {
 
 	const { g, legs } = mo, T = g[ G.stride ], yaw = aim( mo, s, t, S, me ), ph0 = s ? .5 : 0, d = .012, landing = mo.act === ACT.AIR || mo.act === ACT.VAULT;
+	if ( landing ) within( mo, s, t, S, me, yaw );
 	for ( let i = 0; i < 2; i ++ ) {
 
 		const q = i * d, tt = t + q;
 		trunk( mo, body, ph0 + q / T, mo.speed );
 		// What is still left of the last change by then.
 		const left = Math.exp( - t / Math.max( mo.half, .01 ) * .7 );
-		for ( let j = 0; j < 6; j ++ ) body[ j ] += mo.off[ j ] * left;
+		// Out of a jump they land as they are, not yet in their stride.
+		for ( let j = 0; j < 6; j ++ ) body[ j ] = landing ? mo.now[ j ] : body[ j ] + mo.off[ j ] * left;
 		const x = S.x[ me ] + travel( mo, S, me, 0, tt ), z = S.z[ me ] + travel( mo, S, me, 1, tt );
 		hips( mo, hp, hq, body, mo.yaw, x, landing ? aimed[ 1 ] : S.y[ me ], z );
 		const pitch = roll( mo, q / ( g[ G.duty ] * T ) );
@@ -309,10 +323,18 @@ function fly( mo, s, u, span ) {
 	a[ L.toe ] = herm( a0[ L.toe ], m0[ L.toe ], a1[ L.toe ], 0, ts, t / ts );
 	// A joint leaves the ground, and meets it, at the speed it has there. What the path cannot take of that dies away within a few hundredths of a second.
 	const e0 = t * Math.exp( - t / FADE ), e1 = ( span - t ) * Math.exp( ( t - span ) / FADE );
-	for ( let i = 0; i < ALONG.length; i ++ ) { const j = ALONG[ i ]; a[ j ] += ( v0[ j ] - m0[ j ] ) * e0 - ( p ? 0 : clamp( v1[ j ] - m1[ j ], - 20, 20 ) * e1 ); }
+	for ( let i = 0; i < ALONG.length; i ++ ) { const j = ALONG[ i ]; a[ j ] += ( v0[ j ] - m0[ j ] ) * e0 - ( legs.path[ s ] === TRAIL ? 0 : clamp( v1[ j ] - m1[ j ], - 20, 20 ) * e1 ); }
 	if ( a[ L.knee ] < .16 ) a[ L.knee ] = .16 - .09 * ( 1 - Math.exp( ( a[ L.knee ] - .16 ) / .09 ) );
 	for ( let i = 0; i < ACROSS.length; i ++ ) { const j = ACROSS[ i ]; a[ j ] = herm( a0[ j ], clamp( v0[ j ], - 3, 3 ), a1[ j ], clamp( v1[ j ], - 3, 3 ), span, u ); }
 	a[ L.toe ] = herm( a0[ L.toe ], clamp( v0[ L.toe ], - 4, 4 ), a1[ L.toe ], 0, Math.min( span, .25 ), u * span / Math.min( span, .25 ) );
+
+}
+
+/** In a long jump the legs go on running, slowly, instead of holding still. */
+function pedal( { legs, lead }, s, t, left ) {
+
+	const w = ease( .22, .55, t ) * ease( .10, .50, left ), a = legs.a[ s ], p = 7.6 * ( t - .22 ) + ( s === lead ? 0 : Math.PI );
+	a[ L.hip ] -= w * 24 * RAD * Math.sin( p ); a[ L.knee ] += w * 20 * RAD * Math.cos( p + .5 ) * ( s === lead ? 1 : .8 ); a[ L.ankle ] += w * 9 * RAD * Math.sin( p );
 
 }
 
@@ -495,7 +517,10 @@ export function updateMotion( mo, dt, S, me ) {
 
 		mo.morph[ s ] = clamp( now[ ARMS + s * NA + A.elbow ] / ( 105 * RAD ), 0, 1.15 );
 		mo.morph[ 2 + s ] = clamp( legs.a[ s ][ L.knee ] / ( 100 * RAD ), 0, 1.15 );
-		mo.morph[ 4 + s ] = clamp( legs.a[ s ][ L.hip ] / ( 55 * RAD ), 0, 1.4 );
+		// The hem's shapes are made for a thigh at 55 and at 92 degrees; one passes into the other.
+		const raised = legs.a[ s ][ L.hip ] / RAD, high = clamp( ( raised - 55 ) / 37, 0, 1 );
+		mo.morph[ 4 + s ] = clamp( raised / 55, 0, 1 ) * ( 1 - high );
+		mo.morph[ 8 + s ] = high;
 		mo.morph[ 6 + s ] = clamp( - legs.a[ s ][ L.hip ] / ( 28 * RAD ), 0, 1.3 );
 
 	}
@@ -571,9 +596,9 @@ function change( mo, act, S, me ) {
 		mo.dipV -= .30 * v;
 		const a = mo.lead, b = 1 - mo.lead;
 		land( mo, a, S, me, legs.mode[ a ] === POSED );
-		if ( legs.mode[ b ] !== SWING ) leave( mo, b );
-		legs.ph[ a ] = 0; legs.ph[ b ] = .5;
-		join( mo, b, .5 );
+		// It starts its way through from where it is and as fast as it is.
+		leave( mo, b );
+		legs.ph[ a ] = 0; legs.ph[ b ] = legs.lift[ b ] = .5;
 
 	} else if ( ground && wasPosed ) {
 
@@ -644,9 +669,10 @@ function step( mo, s, dt, S, me, T, posed, air ) {
 
 				const rest = left + ( lead ? 0 : T * .5 );
 				legs.span[ s ] = Math.max( legs.u[ s ] * legs.span[ s ] + rest, .12 );
-				legs.u[ s ] = clamp( legs.u[ s ] + dt / Math.max( rest + dt, .02 ) * ( 1 - legs.u[ s ] ), 0, lead ? 1 : .97 );
+				legs.u[ s ] = clamp( legs.u[ s ] + dt / ( rest + dt ) * ( 1 - legs.u[ s ] ), 0, lead ? 1 : .97 );
 				contact( mo, s, rest, S, me );
 				fly( mo, s, legs.u[ s ], legs.span[ s ] );
+				pedal( mo, s, S.t[ me ], left );
 				apart( mo, s );
 				putLeg( mo, s );
 				mo.vyLast = - S.vy[ me ];

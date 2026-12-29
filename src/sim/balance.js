@@ -46,12 +46,12 @@ export const CHASE = Object.freeze( {
 	start: 3.4,									// seconds they keep up at the beginning of a run
 	first: 3.5,									// how far behind they are then: just behind the camera
 	from: 5.8,									// where they come from after a stumble
-	close: 1.65, beside: .74,					// at the runner's heels, and how far to the side, so that the runner stays in view
+	close: 1.65, beside: .50,					// at the runner's heels, and how far to the side: between the rails, whose inner edges are .72 from the middle
 	letGo: 1.3, fallBack: 2.3,					// seconds before the danger is over at which they tire, and how fast they drop back, m/s
 	gone: 7,									// out of sight
 	quicker: 8, pull: 4.2,						// how much faster than the runner they can be, and how eagerly they close up
 	arm: .66, hold: .24,						// behind and beside the runner they have got hold of
-	over: .25, stand: .86, walkup: 6.5,			// beside the runner on the ground, and the speed they come up with
+	over: .25, stand: 1.02, walkup: 6.5,		// beside the runner on the ground, outside the rail, and the speed they come up with
 	reach: 2,									// they cannot jump higher than this: spring boots shake them off
 	half: .22									// half their width
 } );

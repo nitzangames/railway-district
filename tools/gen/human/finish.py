@@ -155,9 +155,17 @@ def hem(X_, F, loops, t=.0024, depth=.016):
     return {k: np.concatenate(v) for k, v in out.items()}, np.concatenate([F] + newF), np.concatenate(src)
 
 
-def garment_parts(gm, mats, grain, lining=None, colour=None, t=.0024, id_=.5, tubes={}, slit=None, inside=None):
+def facing(W, M, V, F):
+    """Normals of a surface as they have to be stored to come out right once it is bent into the pose M."""
+    B = np.einsum('vb,bij->vij', W, M)
+    n = np.linalg.solve(B[:, :3, :3], vertex_normals(np.einsum('vij,vj->vi', B[:, :3, :3], V) + B[:, :3, 3], F)[..., None])[..., 0]
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9)
+
+
+def garment_parts(gm, mats, grain, lining=None, colour=None, t=.0024, id_=.5, tubes={}, slit=None, inside=None, bends={}):
     """A cut garment as Parts. mats: function of panel number -> material. lining: panels whose inside shows; inside: which faces of the others do, by their centres.
-    tubes: panel -> (function of points giving angle and metres along, girth of the pattern), for knitted bands without a seam."""
+    tubes: panel -> (function of points giving angle and metres along, girth of the pattern), for knitted bands without a seam.
+    bends: fold shape -> one matrix per bone, the pose it is for. Which way its surface faces has to be found there: unbent, cloth that is stretched over a knee overlaps itself."""
     g = gm.g
     shapes = {'': g.V, **g.poses}
     F0 = g.F
@@ -166,6 +174,7 @@ def garment_parts(gm, mats, grain, lining=None, colour=None, t=.0024, id_=.5, tu
     X_, F, src = hem(shapes, F0, rims(F0), t)
     allsrc = np.r_[np.arange(len(g.V)), src]
     N = {k: vertex_normals(v, F) for k, v in X_.items()}
+    N.update({k: facing(g.W[allsrc], M, X_[k], F) for k, M in bends.items()})
     # Panels for the strips: whatever panel their edge belongs to.
     pf = np.zeros(len(F), int)
     pf[:len(F0)] = g.panel

@@ -1,7 +1,8 @@
 // The trailer, shot by shot. Every length is in beats of the music. Cameras are written relative to the runner (x to the right, -z is where they run),
 // or to a place along the line. Nothing here is recorded: the game plays each moment again and the camera is somewhere else.
+import { appear } from '../../src/sim/watchmanLogic.js';
+
 export const BEAT = .5;			// 120 a minute
-const mix = ( a, b, t ) => a + ( b - a ) * t, soft = ( t ) => t * t * ( 3 - 2 * t );
 
 /** A stumble a little while ago, so that the watchman is at the runner's heels. */
 const chased = ( steps ) => ( app ) => { app.trip(); for ( let i = 0; i < steps; i ++ ) app.step( 1 / 60 ); };
@@ -14,14 +15,14 @@ export const SHOTS = [
 	{ id: 'step', beats: 6, seed: 9, at: 30, speed: .22, text: 'Every step.', followX: 20, cam: ( c ) => ( { p: [ c.x - 1.15, c.y + .30, c.z + .55 - .1 * c.u ], a: [ c.x, c.y + .26, c.z - .15 ], fov: 34, bokeh: 4, range: 1.2 } ) },
 	{ id: 'made', beats: 4, black: true, place: 330, text: 'Made entirely from code.', cam: ( c ) => ( { p: [ 0, 2, c.z ], a: [ 0, 2, c.z - 5 ] } ) },
 	{ id: 'portrait', beats: 4, seed: 9, at: 0, fadeIn: .5, cam: ( c ) => ( { p: [ c.x + .62 - .05 * c.t, 1.62, c.z + 2.3 - .22 * c.t ], a: [ c.x - .16, 1.42, c.z - 1 ], fov: 34, focus: 2.1, range: 1.6, bokeh: 3 } ) },
-	{ id: 'shout', beats: 6, seed: 9, at: 0, back: 216, cues: [ [ .05, ( app ) => app.go() ] ], speed: ( t ) => t < 1.2 ? .8 : 1, followX: 3, cam: ( c ) => ( { p: [ c.x - 3.3, 1.0 + .1 * c.u, c.z - 1.5 ], a: [ c.x + .1, 1.25, c.z + 1.15 ], fov: 44 } ) },
+	{ id: 'shout', beats: 6, seed: 9, at: 0, back: 216, cues: [ [ .05, ( app ) => { app.go(); appear( app.gd, 15, 9.5 ); } ] ], speed: ( t ) => t < 1.2 ? .8 : 1, followX: 3, cam: ( c ) => ( { p: [ c.x - 3.3, 1.0 + .1 * c.u, c.z - 1.5 ], a: [ c.x + .1, 1.25, c.z + 1.15 ], fov: 44 } ) },
 	// ------------------------------------------------------------------ the chase: 32 to 64
 	{ id: 'side', beats: 4, seed: 6, at: 5, flash: .3, cam: ( c ) => ( { p: [ c.x - 4.1, .95, c.z + .9 - 1.2 * c.u ], a: [ c.x, 1.02, c.z + .9 - 1.0 * c.u ], fov: 44 } ) },
 	{ id: 'shoulder', beats: 4, seed: 9, at: 7, cam: ( c ) => ( { p: [ c.wx + 1.7, 1.6, c.wz + 1.7 ], a: [ c.x + .35, 1.2, c.z - 1.5 ], fov: 46, focus: 4.6, range: 4, bokeh: 1.2 } ) },
 	{ id: 'vault', beats: 3, plain: true, seed: 1, at: 187, speed: .7, cam: ( c ) => ( { p: [ c.sx + 2.0, .55, c.z - 3.3 ], a: [ c.sx, .95 + .6 * c.y, c.z ], fov: 48 } ) },
 	{ id: 'slide', beats: 5, plain: true, seed: 3, at: 257, speed: ( t ) => t < .8 ? .9 : .42, back: 216, cam: ( c ) => ( { p: [ c.sx + 2.5, .80, c.z + 1.7 - .5 * c.u ], a: [ c.sx, .62, c.z - .5 ], fov: 44 } ) },
 	{ id: 'oncoming', beats: 4, seed: 6, at: 352, cam: ( c ) => ( { p: [ c.sx + 1.2, .9, c.z + 3.2 ], a: [ c.sx - .6, 1.25, c.z - 6 ], fov: 56 } ) },
-	{ id: 'coins', beats: 4, seed: 14, at: 128, back: 144, cam: ( c ) => ( { p: [ c.sx + .95, c.sy + 1.15, c.z0 - 27 ], a: [ c.sx - .1, c.sy + 2.35, c.z0 - 18 ], fov: 34, focus: mix( 1.7, 9, soft( Math.max( 0, Math.min( 1, c.u * 2 - .6 ) ) ) ), range: 3.6, bokeh: 1.4 } ) },
+	{ id: 'coins', beats: 4, seed: 14, at: 128, back: 144, cam: ( c ) => ( { p: [ c.sx + .95, c.sy + 1.15, c.z0 - 27 ], a: [ c.sx - .1, c.sy + 2.35, c.z0 - 18 ], fov: 34, focus: Math.max( 1.5, Math.hypot( .95, c.z - c.z0 + 27 ) ), range: 7, bokeh: 1 } ) },
 	{ id: 'magnet', beats: 4, seed: 6, at: 221, followY: 9, cam: ( c ) => ( { p: [ c.sx - 1.9, c.sy + 1.55, c.z + 2.3 ], a: [ c.sx, c.sy + 1.1, c.z - 1.6 ], fov: 46 } ) },
 	{ id: 'front', beats: 4, seed: 9, at: 268, back: 216, plain: true, setup: chased( 70 ), cam: ( c ) => ( { p: [ c.sx - 1.45, .8, c.z - 4.6 + .9 * c.u ], a: [ c.sx + .25, 1.1 + .4 * c.y, c.z ], fov: 44 } ) },
 	// ------------------------------------------------------------------ the roofs: 64 to 96

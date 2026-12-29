@@ -6,7 +6,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 const args = process.argv.slice( 2 ), names = args.filter( ( a ) => ! a.startsWith( '--' ) ), opt = Object.fromEntries( args.filter( ( a ) => a.startsWith( '--' ) ).map( ( a ) => { const [ k, v = true ] = a.slice( 2 ).split( '=' ); return [ k, v ]; } ) );
 const DIR = 'public/gen/human', error = + ( opt.error || 1.3 ) / 1000, SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, TYPES = { 5121: Uint8Array, 5122: Int16Array, 5125: Uint32Array, 5126: Float32Array };
 /** Share of the triangles to keep at least, and how much more the surface may be off. Faces and hands are what one looks at. */
-const KEEP = { skin: [ .20, .55 ], eye: [ .25, .5 ], hair: [ 1, 0 ], label: [ 1, 0 ], lens: [ 1, 0 ], helmet: [ .20, .5 ] };
+const KEEP = { skin: [ .40, .25 ], eye: [ .25, .5 ], hair: [ 1, 0 ], label: [ 1, 0 ], lens: [ 1, 0 ], helmet: [ .20, .5 ] };
 await MeshoptSimplifier.ready;
 fs.mkdirSync( `${DIR}/play`, { recursive: true } );
 for ( const name of names ) {

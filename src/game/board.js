@@ -1,13 +1,13 @@
 // The Board: everything one sees of a run. It reads GameData after the rules have been through it, and never writes to it.
 import { EVENT } from '../sim/gameData.js';
-import { GAME, MAX, POWERS, RUNNER } from '../sim/balance.js';
+import { MAX, POWERS, RUNNER } from '../sim/balance.js';
 import { groundAt } from '../sim/courseLogic.js';
 import { score, worth } from '../sim/gameLogic.js';
 import { SEGMENT_ASSETS } from '../world/segments.js';
 import { createLine, resetLine, updateLine } from '../world/line.js';
 import { coverPerson, createPerson, resetPerson, updatePerson } from '../character/person.js';
 import { clearThings, coverThings, createThings, THING_ASSETS, updateThings } from './things.js';
-import { clearCoins, createCoins, popCoin, updateCoins } from './coins.js';
+import { clearCoins, createCoins, updateCoins } from './coins.js';
 import { clearGear, createGear, GEAR_ASSETS, showAllGear, updateGear } from './gear.js';
 import { clearChaser, coverChaser, createChaser, showChaser, updateChaser } from './chaser.js';
 import { clearDust, createDust, DUST_ASSETS, showDust, updateDust } from './dust.js';
@@ -53,11 +53,10 @@ export function showAll( board, on ) { showAllGear( board.gear, on ); showChaser
 /** Say what has happened since the last picture. */
 export function tellBoard( board, gd ) {
 
-	const { hud, coins } = board;
+	const { hud } = board;
 	for ( ; board.heard < gd.eventHead; board.heard ++ ) {
 
 		const i = board.heard & MAX.events - 1, e = gd.eventKind[ i ], a = gd.eventValue[ i ];
-		if ( e === EVENT.COIN ) popCoin( coins, gd.eventX[ i ], gd.view.y[ RUNNER ] + GAME.coinHeight, gd.eventZ[ i ] );
 		if ( e === EVENT.POWER ) hud.say( POWERS[ a ].label );
 		if ( e === EVENT.FLOW ) hud.say( '×' + a );
 		if ( e === EVENT.NEAR ) hud.say( 'Close! +' + a );
@@ -78,10 +77,10 @@ export function updateBoard( board, gd, dt, time ) {
 	if ( updateLine( line, gd, board.back ? Math.min( 0, z + board.back ) : z, z + was ) ) pipe.shift( line.shift - was );
 	const { shift } = line;
 	updateThings( things, gd, - z, shift, view.ahead[ RUNNER ], time );
-	updateCoins( coins, gd, - z, shift, time, dt );
 	updatePerson( person, dt, view, RUNNER );
 	updateGear( gear, dt, view, gd.power );
 	person.group.position.z += shift;
+	updateCoins( coins, gd, - z, shift, person, time, dt );
 	updateChaser( chaser, gd, dt, shift, time );
 	if ( board.look ) board.look( dt ); else if ( ! board.still ) updateCamera( cam, gd, dt, shift, time );
 	if ( pipe.air ) updateDust( dust, gd, dt, shift, camera );

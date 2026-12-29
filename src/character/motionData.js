@@ -48,7 +48,7 @@ export const allocateMotion = ( rig, ground = () => 0 ) => ( {
 	contact: 0, lift: 0, steps: 0,		// the foot that came down in this frame, the one that left; how many there have been
 	trip: 0, jerk: 0, spent: 0,				// stumbling; pulled back by the hood; bent over with hands on knees
 	gripW: 0, grip: f( 3 ),
-	morph: f( 8 ),							// folds of the clothes: elbow r l, knee r l, hip forward r l, hip back r l
+	morph: f( 10 ),							// folds of the clothes: elbow r l, knee r l, hip forward r l, hip back r l, hip far forward r l
 	loose: f( 18 ), chestV: f( 6 ),			// hood and two cords: angles about X and Z, and their speeds
 	// For whoever moves this person: extra yaw and pitch for the eyes, arms taken out of the stride (angles, and how much of them), hands that go to a
 	// place, fists round something, a bent back.

@@ -62,7 +62,7 @@ export function createPerson( scene, loaded, M, { ground, outfit = 'ember', tone
 
 			m.morphTargetDictionary = p.morphTargetDictionary;
 			m.morphTargetInfluences = p.morphTargetInfluences.slice();
-			[ 'elbow_r', 'elbow_l', 'knee_r', 'knee_l', 'hip_r', 'hip_l', 'back_r', 'back_l' ].forEach( ( n, i ) => { if ( n in m.morphTargetDictionary ) person.folds.push( { weights: m.morphTargetInfluences, at: m.morphTargetDictionary[ n ], by: i } ); } );
+			[ 'elbow_r', 'elbow_l', 'knee_r', 'knee_l', 'hip_r', 'hip_l', 'back_r', 'back_l', 'high_r', 'high_l' ].forEach( ( n, i ) => { if ( n in m.morphTargetDictionary ) person.folds.push( { weights: m.morphTargetInfluences, at: m.morphTargetDictionary[ n ], by: i } ); } );
 
 		}
 		person.group.add( m );

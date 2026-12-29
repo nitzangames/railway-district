@@ -9,7 +9,7 @@ from .body import dress_form
 from .finish import FAR, Part, garment_parts, hem, join, seams, unwrap
 from .garment import STAND, ELBOWS, rims, tris
 from .hand import hand
-from .head import EYE, EYE_R, Face, eyeball, head
+from .head import EYE, EYE_R, Face, Lips, eyeball, head, lids
 from .rig import _seg, Neighbours, between, bind, lbs, pose, top4, unpose
 from .skeleton import SIDES, Skeleton, X, Y, Z, rot
 
@@ -119,7 +119,7 @@ def cut_off(V, F, keep):
 # -- skin -----------------------------------------------------------------------------------------------------------------
 def face_parts(sk, p):
     k = sk.k
-    f = Face(p['face_width'], p['jaw'], p['nose'], p['nose_width'], p['lips'], p['brow'], p['cheek'], p['chin'], p['eyes'], p['gaunt'])
+    f = Face(p['face_width'], p['jaw'], p['nose'], p['nose_width'], p['lips'], p['brow'], p['cheek'], p['chin'], p['eyes'], p['gaunt'], p['lines'])
     v = head(f, neck=p['neck'])
     V, Q, _ = v.mesh()
     # Nothing shows under the hat or below the collar.
@@ -132,23 +132,27 @@ def face_parts(sk, p):
     x, y, z = np.abs(V[:, 0]), V[:, 1], V[:, 2]
     blob = lambda c, r: np.exp(-(((x - c[0]) / r[0]) ** 2 + ((y - c[1]) / r[1]) ** 2 + ((z - c[2]) / r[2]) ** 2))
     red = .30 + .45 * blob((.040, -.032, -.075), (.022, .016, .03)) + .55 * blob((0, -.040, -.112), (.016, .014, .016)) + .55 * blob((.080, 0, .015), (.012, .05, .03)) + .25 * blob((.031, -.012, -.085), (.016, .007, .02)) - .10 * blob((0, .05, -.09), (.05, .025, .05))
-    lipw = .0274
-    t = np.clip(x / lipw, 0, 1)
-    up, lo = -.0645 - .0068 * t ** 1.7 + .0010 * np.exp(-((x - .006) / .004) ** 2), -.0818 + .0092 * t ** 2.3
-    lip = smoothstep(-.0006, .0026, np.minimum(up - y, y - lo)) * smoothstep(lipw + .001, lipw - .005, x) * (z < -.07)
+    lip = Lips(f).mask(x, y) * (z < -.07)
     brow_y = np.interp(x, [.010, .020, .034, .046, .054], [.0145, .0172, .0200, .0165, .0105])
     brow = smoothstep(.0044, .0010, np.abs(y - brow_y) * np.interp(x, [.010, .03, .054], [.9, 1.0, 2.2])) * smoothstep(.0085, .013, x) * smoothstep(.055, .049, x) * (z < -.03)
     jaw = smoothstep(-.046, -.066, y + .28 * np.maximum(z + .02, 0)) * smoothstep(-.150, -.125, y) * smoothstep(.030, .0, z) * (1 - lip)
     low, high = (-.040, .030) if p['uniform'] else (-.015, .010)              # clipped short at the neck, longer further up
     side = smoothstep(low, high, y + np.where(z > .03, .050, 0)) * smoothstep(-.036, -.022, z) * smoothstep(-.052, -.036, y + .1 * (z - .05))
     tash = smoothstep(-.0535, -.0565, y) * smoothstep(-.068, -.063, y) * smoothstep(.028, .020, x) * (z < -.08)
-    ears = blob((.082, -.002, .014), (.010, .034, .022)) > .30
+    skull = .0745 * f.width * np.maximum(1 - (np.abs(y - .032) / .079) ** 2.1 - (np.abs(z - .012) / .096) ** 2.1, 0) ** (1 / 2.1)
+    ears = (blob((.080 * f.width, -.002, .014), (.012, .036, .024)) > .30) & (x > skull + .0012)
     beard = p['whiskers']
-    hair = np.maximum.reduce([(.30 + .13 * beard) * jaw, (.34 + .50 * beard) * tash, .85 * side * ~ears, .62 * brow * smoothstep(.010, .020, x)])
+    hair = np.maximum.reduce([(.30 + .13 * beard) * jaw, (.34 + .50 * beard) * tash, .85 * side * ~ears, .78 * brow * smoothstep(.010, .018, x)])
     col = np.stack([np.ones(len(V)), np.clip(red, 0, 1), np.clip(hair, 0, 1), lip], 1)
     e = np.array([0, sk.top[1] - .111 * k, 0])
     P = V * k + e
     W = bind(sk, P, F, blend=.040)
+    # The face and the jaw turn with the skull. Only the neck gives, below a line from under the chin to the nape.
+    h, held = sk.bones.index('head'), smoothstep(-.022, .018, y - np.interp(z, [-.090, -.060, -.030, 0, .060], [-.145, -.130, -.108, -.085, -.050]))[:, None]
+    W[:, sk.bones.index('neck')] += W[:, h]
+    W[:, h] = 0
+    W = W * (1 - held) + np.eye(len(sk.bones))[h] * held
+    assert W[lip > .3, h].min() > .99, 'the mouth has to turn with the skull, or it is dragged across the face'
     s, F2, uv = around(V, F, (0, 0, .005), .085, front=True)
     out = [Part('skin', P[s], F2, W[s], uv, col=col[s], N=N[s])]
     # Eyes.
@@ -162,7 +166,7 @@ def face_parts(sk, p):
         n = len(ev)
         col = np.stack([np.ones(n), np.zeros(n), np.zeros(n), ang / np.pi], 1)
         out.append(Part('eye', (ev + c) * k + e, ef, rigid(sk, n, ('head', 1)), ev[:, :2] / EYE_R, col=col))
-    out += brows_and_lashes(sk, V, N, e, k, p['seed'])
+    out += brows_and_lashes(sk, V, N, e, k, p['seed'], f)
     if beard > .5:
         out += work.moustache(sk, V, N, e, k, p['seed'])
     return out
@@ -183,26 +187,27 @@ def strands(P0, D, N, ln, w, curl):
     return V, F, np.repeat(N, m * 2, 0), np.tile(np.repeat(t, 2), n)
 
 
-def brows_and_lashes(sk, V, N, e, k, seed):
+def brows_and_lashes(sk, V, N, e, k, seed, f):
     r = np.random.default_rng(seed + 40)
     out = []
     near = lambda q: np.argmin(((V[None] - q[:, None]) ** 2).sum(2), 1)
     for s, m in SIDES:
-        n = 330
+        n = 820
         x = .0105 + .0435 * r.random(n) ** .9
-        y = np.interp(x, [.010, .020, .034, .046, .054], [.0145, .0172, .0200, .0165, .0105]) + r.normal(0, 1, n) * np.interp(x, [.010, .03, .054], [.0021, .0019, .0008])
+        y = np.interp(x, [.010, .020, .034, .046, .054], [.0145, .0172, .0200, .0165, .0105]) + r.normal(0, 1, n) * np.interp(x, [.010, .03, .054], [.0019, .0016, .0006])
         front = np.interp(x, [.01, .03, .054], [-.094, -.093, -.070])
         i = near(np.stack([x * m, y, front], 1))
         nn = N[i]
-        d = np.stack([m * np.interp(x, [.010, .020, .054], [.55, 1, 1]), np.interp(x, [.010, .022, .038, .054], [1.0, .42, -.10, -.55]) + r.normal(0, .16, n), np.interp(x, [.01, .054], [0, .75])], 1)
+        d = np.stack([m * np.interp(x, [.010, .020, .054], [.55, 1, 1]), np.interp(x, [.010, .022, .038, .054], [.85, .36, -.12, -.55]) + r.normal(0, .11, n), np.interp(x, [.01, .054], [0, .75])], 1)
         d -= nn * (d * nn).sum(1, keepdims=True)
         d /= np.linalg.norm(d, axis=1, keepdims=True)
-        A = strands(V[i] - nn * .0004, d, nn, .0062 + .0032 * r.random(n), np.full(n, .00016), .22 + .12 * r.random(n))
+        A = strands(V[i] - nn * .0001, d, nn, .0050 + .0028 * r.random(n), np.full(n, .00013), .15 + .10 * r.random(n))
         # Upper lashes along the edge of the lid.
         n2 = 120
-        t = np.linspace(-.94, .94, n2)
-        ex = EYE[0] + .0133 * t
-        ey = EYE[1] + .0045 * (1 - np.abs(t) ** 2.3) + t * .0012
+        t = np.linspace(-.90, .95, n2)
+        long, upper, _ = lids(f)
+        ex = EYE[0] + long * t
+        ey = EYE[1] + upper(t) + long * t * .070 + .0001
         ez = EYE[2] - np.sqrt(np.maximum((EYE_R + .0014) ** 2 - (ex - EYE[0]) ** 2 - (ey - EYE[1]) ** 2, 1e-6))
         root = np.stack([ex * m, ey, ez], 1)
         d = np.stack([m * t * .45, .12 + .05 * r.random(n2), np.full(n2, -1.)], 1)
@@ -358,11 +363,29 @@ def like(P, other, k=12):
 RIB = .16                                                                    # metres of ribbing in one texture tile
 
 
-RAISED, BEHIND = 55, -28                                                     # degrees of the thigh in the hem's fold shapes
+RAISED, HIGHEST, BEHIND = 55, 92, -28                                        # degrees of the thigh in the hem's fold shapes
 
 
-def over_thigh(sk, g, under, s, angle, hip, arm):
-    """The hem with one thigh turned: it stays where the hips hold it, and slides up over the thigh as far as that pushes it, without stretching."""
+def bends(sk, names):
+    """The pose each fold shape was made for: its one joint bent, and all else as modelled. (A person at rest lets the arms hang, which folds up the armpits.)"""
+    turn = {'elbow_': ('forearm_', ELBOWS['forearm_r']), 'knee_': ('shin_', (X, -100)), 'hip_': ('thigh_', (X, RAISED)), 'high_': ('thigh_', (X, HIGHEST)), 'back_': ('thigh_', (X, BEHIND))}
+    rest, out = pose(sk), {}
+    for n in names:
+        joint, by = turn[n[:-1]]
+        joint += n[-1]
+        M, back = pose(sk, between({}, {joint: by}, 1)), np.linalg.inv(rest[sk.bones.index(sk.parent[joint])])
+        for i, b in enumerate(sk.bones):
+            q = b
+            while q and q != joint:
+                q = sk.parent[q]
+            M[i] = back @ M[i] if q else np.eye(4)
+        out[n] = M
+    return out
+
+
+def over_thigh(sk, g, under, s, angle, hip, arm, start=None):
+    """The hem with one thigh turned: it stays where the hips hold it, and slides up over the thigh as far as that pushes it, without stretching.
+    start: the shape for a smaller angle, to go on from."""
     M = pose(sk, between({}, {'thigh_' + s: (X, angle)}, 1))
     S = lbs(under.W, M, under.V)
     n = vertex_normals(S, under.F)
@@ -374,7 +397,7 @@ def over_thigh(sk, g, under, s, angle, hip, arm):
     Wp[:, sk.bones.index('pelvis')] += W[:, legs].sum(1)
     Wp[:, legs] = 0
     held = lbs(W, M, g.V[on])
-    P = held + (lbs(Wp, M, g.V[on]) - held) * free
+    P = held + (lbs(Wp, M, g.V[on]) - held) * free if start is None else lbs(W, M, start[on])
     at = np.full(len(g.V), -1)
     at[on] = np.arange(len(on))
     e = at[g.edges()]
@@ -383,7 +406,7 @@ def over_thigh(sk, g, under, s, angle, hip, arm):
     many = np.maximum(np.bincount(e.ravel(), minlength=len(on)), 1)[:, None]
     S4 = S.astype(np.float32)
     s2 = (S4 * S4).sum(1)[None]
-    for i in range(90):
+    for i in range(90 if start is None else 15):
         for _ in range(3):
             d = P[e[:, 1]] - P[e[:, 0]]
             ln = np.maximum(np.linalg.norm(d, axis=1), 1e-9)
@@ -483,6 +506,11 @@ def hoodie_parts(sk, fit, p, folder):
     # Room for the trousers under the hem.
     low = smoothstep(gm.hem_y + .20 * sk.k, gm.hem_y + .10 * sk.k, g.sewn[:, 1]) * (arm < .02)
     g.V = nb.smooth(off_body(fit, g.V, low, least=.0125), 1, .4)
+    # A bent elbow moves the sleeve from the middle of the upper arm on, not the armpit: raised arms would tear that open.
+    for s, m in SIDES:
+        a, b = sk.J['upperarm_' + s], sk.J['forearm_' + s]
+        on = g.sewn[:, 0] * m > 0
+        d[on] *= smoothstep(.30, .62, (g.sewn[on] - a) @ (b - a) / ((b - a) @ (b - a)))[:, None]
     # One bent arm must not fold the other sleeve.
     g.poses = {'elbow_r': g.V + d * side[:, None], 'elbow_l': g.V + d * ~side[:, None]}
     tips = smoothstep(.060, .025, np.minimum(*[np.linalg.norm(g.sewn - (sk.J['forearm_' + j] + np.array([0, -.005, .035]) * sk.k), axis=1) for j in 'rl']) / sk.k)[:, None]
@@ -494,10 +522,19 @@ def hoodie_parts(sk, fit, p, folder):
             g.poses[k] = q
         else:
             g.V = q
+    for s, _ in SIDES:
+        unfold(sk, g, 'elbow_' + s, {'forearm_' + s: ELBOWS['forearm_' + s]})
     under = trousers(sk, fit, p, folder)[0].g
     for s in 'rl':
+        made = {}
         for n, angle in (('hip_', RAISED), ('back_', BEHIND)):
-            g.poses[n + s] = g.V + nb.smooth(over_thigh(sk, g, under, s, angle, hip, arm) - g.V, 3, .6)
+            made[n] = over_thigh(sk, g, under, s, angle, hip, arm)
+            g.poses[n + s] = g.V + nb.smooth(made[n] - g.V, 3, .6)
+        # Higher up it has to be pushed along bit by bit, or parts of it end up on the wrong side of the thigh.
+        q = made['hip_']
+        for angle in (60, 65, 70, 75, 80, 86, HIGHEST):
+            q = over_thigh(sk, g, under, s, angle, hip, arm, q)
+        g.poses['high_' + s] = g.V + nb.smooth(q - g.V, 3, .6)
     finer(g)
     if p['uniform']:                                                         # a pullover: without the hood, but with a collar
         q = work.crop(g, lambda P: gm.lines(P)['neck'][0] + .001)
@@ -513,7 +550,7 @@ def hoodie_parts(sk, fit, p, folder):
         elbow = sum(np.exp(-(np.linalg.norm(P - J['forearm_' + s] - (0, -.03, .035), axis=1) / .055) ** 2) for s in 'rl')
         gr = .45 * smoothstep(.10, 0, P[:, 1] - gm.hem_y) + .10 * elbow + .45 * sum(np.where(q['cuff_' + s][2], smoothstep(.03, -.05, q['cuff_' + s][0]), 0) for s in 'rl')
         return np.stack([np.ones(len(P)), np.clip(gr, 0, 1), np.full(len(P), .5), ((work.outline(gm)(P) < -.030) & (q['neck'][0] < -.17 * k)) * 1. if p['uniform'] else np.zeros(len(P))], 1)
-    parts = garment_parts(gm, lambda q: 'rib' if q in ((4, 5, 6, 7, 8, 9) if p['uniform'] else (4, 5, 6, 7)) else 'fleece', grain, lining=(8, 9), inside=lambda c: c[:, 1] > sk.J['neck'][1] - (.26 if p['uniform'] else .13) * sk.k, colour=dirt, t=.0030, slit=lambda P: (lambda q: (q[0], q[2]))(gm.lines(P)['under']), tubes={
+    parts = garment_parts(gm, lambda q: 'rib' if q in ((4, 5, 6, 7, 8, 9) if p['uniform'] else (4, 5, 6, 7)) else 'fleece', grain, lining=(8, 9), bends=bends(sk, g.poses), inside=lambda c: c[:, 1] > sk.J['neck'][1] - (.26 if p['uniform'] else .13) * sk.k, colour=dirt, t=.0030, slit=lambda P: (lambda q: (q[0], q[2]))(gm.lines(P)['under']), tubes={
         **{q: (lambda P: (np.arctan2(P[:, 0], P[:, 2]), P[:, 1]), 6 * RIB / .92) for q in (4, 5)},
         **{q: (lambda P, s=s: (lambda c: (c[1] / .05, c[0]))(gm.lines(P)['cuff_' + s]), RIB / .92) for q, s in ((6, 'r'), (7, 'l'))}})
     if p['uniform']:                                                         # what the vest covers is never seen
@@ -585,6 +622,44 @@ def cords(sk, g):
     return out
 
 
+def unfold(sk, g, name, turns, at=(.5, .8, 1.1), most=100):
+    """A fold shape must not turn cloth inside out. Where it does, at any of these shares of the bend, it is flattened until it no longer does."""
+    d = g.poses[name] - g.V
+    nb = Neighbours(len(g.V), g.edges())
+    F = tris(g.F)
+    e = np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])
+    order = np.argsort(np.sort(e, 1) @ np.array([len(g.V), 1]), kind='stable')
+    key = np.sort(e, 1)[order] @ np.array([len(g.V), 1])
+    own = np.tile(np.arange(len(F)), 3)[order]
+    two = np.nonzero(key[1:] == key[:-1])[0]
+    A, B = own[two], own[two + 1]
+    keep = np.ones(len(g.V))
+    lim = np.cos(np.radians(most))
+
+    def bad(P):
+        n = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
+        return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    first = None
+    for step in range(40):
+        hit = np.zeros(len(g.V))
+        for s in at:
+            M = pose(sk, between({}, turns, min(s, 1.0)))
+            flat, now = bad(lbs(g.W, M, g.V)), bad(lbs(g.W, M, g.V + d * (keep * s)[:, None]))
+            # Inside out against the plain bend, or folded back sharply onto its neighbour where the plain bend is not.
+            f = (flat * now).sum(1) < .10
+            pair = ((now[A] * now[B]).sum(1) < lim) & ((flat[A] * flat[B]).sum(1) > .3)
+            f[A[pair]] = f[B[pair]] = True
+            hit[F[f].ravel()] = 1
+        first = int(hit.sum()) if first is None else first
+        if not hit.any():
+            break
+        wide = nb.smooth(hit, 8, .9)
+        keep *= 1 - .35 * np.clip(wide * 4, 0, 1)
+        keep = np.minimum(keep, nb.smooth(keep, 6, .8))
+    print(f'UNFOLD {name}: {first} points turned over, {int(hit.sum())} left after {step} steps', flush=True)
+    g.poses[name] = g.V + d * keep[:, None]
+
+
 def trousers(sk, fit, p, folder):
     gm = G.Joggers(sk, fit, h=p['sheet'])
     g = gm.g
@@ -611,6 +686,8 @@ def trousers(sk, fit, p, folder):
     g.poses = {'knee_r': g.V + d * side[:, None], 'knee_l': g.V + d * ~side[:, None]}
     g.V = nb.smooth(nb.smooth(g.V, 1, .5), 1, -.5)
     g.poses = {q: nb.smooth(nb.smooth(v, 1, .5), 1, -.5) for q, v in g.poses.items()}
+    for s, _ in SIDES:
+        unfold(sk, g, 'knee_' + s, {'shin_' + s: gm.POSES['knees']['shin_' + s]})
     return gm, hem_y
 
 
@@ -624,6 +701,9 @@ def jogger_parts(sk, fit, p, folder):
     u, f = np.unique(g.F, return_inverse=True)
     g.sewn, g.V, g.W, g.F = g.sewn[u], g.V[u], g.W[u], f.reshape(g.F.shape)
     g.poses = {q: v[u] for q, v in g.poses.items()}
+    # What is left above the hem is only there for when the hem slides up: it draws in, or it would come through the cloth over it.
+    under = .014 * k * smoothstep(-.004, .034, (g.sewn[:, 1] - hem_y) / k)[:, None]
+    g.V, g.poses = g.V - vertex_normals(g.V, g.F) * under, {q: v - vertex_normals(v, g.F) * under for q, v in g.poses.items()}
     finer(g)
     gm.cut()
     g.W = top4(np.maximum(g.W, 0))
@@ -634,7 +714,7 @@ def jogger_parts(sk, fit, p, folder):
         # Reflecting bands round the shins, as a distance the material can draw a sharp edge from.
         band = np.clip(.5 + (.0245 - np.minimum(np.abs(P[:, 1] - .345 * k), np.abs(P[:, 1] - .262 * k))) / .08, 0, 1) if p['uniform'] else np.zeros(len(P))
         return np.stack([np.ones(len(P)), np.clip(gr, 0, 1), np.full(len(P), .5), band], 1)
-    return garment_parts(gm, lambda q: 'legrib' if q >= 4 else 'jersey', {i: Y for i in range(8)}, colour=dirt, t=.0022)
+    return garment_parts(gm, lambda q: 'legrib' if q >= 4 else 'jersey', {i: Y for i in range(8)}, colour=dirt, t=.0022, bends=bends(sk, g.poses))
 
 
 def under_parts(sk, fit):

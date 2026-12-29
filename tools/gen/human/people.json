@@ -1,5 +1,5 @@
 {
 	"runner": {},
-	"courier": { "stature": 1.67, "shoulders": 0.90, "hips": 1.06, "limbs": 0.985, "muscle": 0.86, "neck": 0.88, "seed": 5, "face_width": 0.95, "jaw": 0.90, "nose": 0.90, "nose_width": 0.92, "lips": 1.12, "brow": 0.7, "chin": 0.92, "gaunt": 0.8, "eyes": 1.08 },
-	"watchman": { "stature": 1.85, "shoulders": 1.06, "hips": 1.05, "limbs": 0.99, "muscle": 1.08, "fat": 1.1, "neck": 1.12, "seed": 11, "face_width": 1.05, "jaw": 1.08, "nose": 1.18, "nose_width": 1.14, "lips": 0.86, "brow": 1.25, "cheek": 1.03, "chin": 1.12, "gaunt": 1.05, "eyes": 0.9, "uniform": 1, "whiskers": 1 }
+	"courier": { "stature": 1.67, "shoulders": 0.90, "hips": 1.06, "limbs": 0.985, "muscle": 0.86, "neck": 0.88, "seed": 5, "face_width": 0.95, "jaw": 0.90, "nose": 0.90, "nose_width": 0.92, "lips": 1.12, "brow": 0.7, "chin": 0.92, "gaunt": 0.86, "eyes": 1.08, "lines": 0.15 },
+	"watchman": { "stature": 1.85, "shoulders": 1.06, "hips": 1.05, "limbs": 0.99, "muscle": 1.08, "fat": 1.1, "neck": 1.12, "seed": 11, "face_width": 1.05, "jaw": 1.08, "nose": 1.18, "nose_width": 1.14, "lips": 0.86, "brow": 1.25, "cheek": 1.03, "chin": 1.12, "gaunt": 1.05, "eyes": 0.92, "lines": 1.15, "uniform": 1, "whiskers": 1 }
 }

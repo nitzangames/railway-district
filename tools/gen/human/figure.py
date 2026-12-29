@@ -14,7 +14,7 @@ from human.skeleton import Skeleton                                          # n
 DRAPES = (('hoodie', 'stand'), ('hoodie', 'elbows'), ('joggers', 'stand'), ('joggers', 'knees'))
 # What makes one person different from another. Metres for stature and sheet (the cloth's resolution), 1 = average for the rest.
 PERSON = dict(stature=1.76, shoulders=1.0, hips=1.0, limbs=1.0, muscle=1.0, fat=0.0, neck=1.0, seed=1,
-              face_width=1.0, jaw=.97, nose=1.0, nose_width=1.0, lips=1.0, brow=1.0, cheek=1.0, chin=1.0, eyes=1.0, gaunt=1.0, sheet=.0105,
+              face_width=1.0, jaw=.97, nose=1.0, nose_width=1.0, lips=1.0, brow=1.0, cheek=1.0, chin=1.0, eyes=1.0, gaunt=1.0, lines=.45, sheet=.0105,
               uniform=0, whiskers=0.0)                                        # uniform 1: the watchman's working clothes; whiskers 0 to 1
 
 

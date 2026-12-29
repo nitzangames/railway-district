@@ -1,12 +1,12 @@
 // Board: pictures of the coins: three meshes with one place in each for every coin that needs it. Coins near by have a milled edge, all have the full
-// drawing on their faces; what differs further off is only the number of corners. A coin that is taken jumps up and is gone.
+// drawing on their faces; what differs further off is only the number of corners. A coin that is taken swings round the runner and shrinks into their chest.
 import * as THREE from 'three/webgpu';
 import { MAX } from '../sim/balance.js';
 import { COIN } from '../sim/gameData.js';
 import { SHADOW_LAYER } from '../world/world.js';
 
 /** Coins are there from FAR metres on, growing in over the last GROW of them. Those nearer than NEAR are drawn in full, those nearer than SHADE cast a shadow. */
-const FAR = 255, GROW = 45, NEAR = 15, SHADE = 80, POPS = 14, POP = .26, NIL = 1e-4;
+const FAR = 255, GROW = 45, NEAR = 15, SHADE = 80, POPS = 14, POP = .34, NIL = 1e-4;
 
 /** Places in one instanced mesh. The lowest free one goes first and nothing beyond the last taken one is drawn. A coin keeps its place as long as it is
  *  there: the renderer tells its motion by comparing the same place in two frames. */
@@ -31,7 +31,8 @@ export function createCoins( { scene, assets, M } ) {
 	const coins = {
 		far, near, shade, all: [ far, near, shade ],
 		drawn: new Int16Array( MAX.coins ), drawnCount: 0,			// coins that have a place
-		popX: f(), popY: f(), popZ: f(), popAge: f(), nextPop: 0		// coins being taken: place along the line, seconds since
+		shift: 0,													// of the line, in the last picture
+		popAt: new Int16Array( POPS ), popX: f(), popY: f(), popZ: f(), popTurn: f(), popSide: f(), popAge: f(), nextPop: 0		// coins being taken: their place among the near ones, or -1; where from, seen from the runner's chest; angle; how far out to the side; seconds since
 	};
 	clearCoins( coins );
 	return coins;
@@ -41,18 +42,28 @@ export function createCoins( { scene, assets, M } ) {
 export function clearCoins( coins ) {
 
 	for ( const p of coins.all ) { p.used.fill( 0 ); p.at.fill( - 1 ); for ( let i = 0; i < p.size; i ++ ) put( p.matrix, i, 0, 0, 0, 0, 0 ); }
-	coins.near.used.fill( 1, 0, POPS );						// the first ones are for coins being taken
-	coins.popAge.fill( 9 );
+	coins.popAt.fill( - 1 );
 	coins.drawnCount = 0;
 
 }
 
-export function popCoin( coins, x, y, z ) {
+/** Coin i is taken. It keeps its place in the mesh, so that its motion goes on without a jump, and starts from where it was last seen. cx, cy, cz: the runner's chest, in the last picture's place along the line. */
+function popCoin( coins, i, cx, cy, cz ) {
 
-	const i = coins.nextPop ++ % POPS;
-	coins.popX[ i ] = x; coins.popY[ i ] = y; coins.popZ[ i ] = z; coins.popAge[ i ] = 0;
+	const { near, popX, popY, popZ, popAt } = coins, m = near.matrix, k = near.at[ i ], o = k * 16, x = m[ o + 12 ] - cx, y = m[ o + 13 ] - cy, z = m[ o + 14 ] - cz, n = coins.nextPop ++, j = n % POPS;
+	if ( popAt[ j ] >= 0 ) endPop( coins, j );
+	near.at[ i ] = - 1;
+	popAt[ j ] = k; popX[ j ] = x; popY[ j ] = y; popZ[ j ] = z;
+	coins.popTurn[ j ] = Math.atan2( - m[ o + 2 ], m[ o ] );
+	// One that the magnet has brought all the way has no need to go round.
+	coins.popSide[ j ] = ( Math.abs( x ) > .2 ? Math.sign( x ) : n % 2 ? 1 : - 1 ) * .38 * Math.min( 1, Math.hypot( x, y, z ) / .8 );
+	coins.popAge[ j ] = 0;
 
 }
+
+function endPop( { near, popAt }, j ) { put( near.matrix, popAt[ j ], 0, 0, 0, 0, 0 ); near.used[ popAt[ j ] ] = 0; popAt[ j ] = - 1; }
+
+const angleAt = ( z, time ) => time * 3.0 + z * .16;
 
 /** Matrix number i: upright, turned by `angle` round its middle at x, y, z. */
 function put( m, i, x, y, z, angle, size ) {
@@ -83,11 +94,19 @@ function finish( { mesh, used, hidden } ) {
 
 }
 
-/** s: metres run; time: seconds on the clock; dt: since the last picture. */
-export function updateCoins( coins, gd, s, shift, time, dt ) {
+/** After the runner, a person on screen, has moved. s: metres run; time: seconds on the clock; dt: since the last picture. */
+export function updateCoins( coins, gd, s, shift, { rig, group }, time, dt ) {
 
-	const { far, near, shade, drawn, popX, popY, popZ, popAge } = coins, { coinLive, coinCount, coinState, coinX, coinY, coinZ } = gd;
-	for ( let j = 0; j < coins.drawnCount; j ++ ) { const i = drawn[ j ]; if ( coinState[ i ] === COIN.NONE || - coinZ[ i ] - s > FAR ) { giveBack( far, i ); giveBack( near, i ); giveBack( shade, i ); } }
+	const { far, near, shade, drawn, popAt, popX, popY, popZ, popTurn, popSide, popAge } = coins, at = rig.id.chest * 3, cx = group.position.x + rig.P[ at ], cy = group.position.y + rig.P[ at + 1 ], cz = group.position.z + rig.P[ at + 2 ], moved = shift - coins.shift, { coinLive, coinCount, coinState, coinX, coinY, coinZ } = gd;
+	for ( let j = 0; j < coins.drawnCount; j ++ ) {
+
+		const i = drawn[ j ];
+		if ( coinState[ i ] !== COIN.NONE && - coinZ[ i ] - s <= FAR ) continue;
+		// Gone, or already another one far ahead. If it was seen beside the runner, they took it; others are cleared away far behind.
+		if ( near.at[ i ] >= 0 && Math.abs( near.matrix[ near.at[ i ] * 16 + 14 ] + moved - cz ) < 3 ) popCoin( coins, i, cx, cy, cz - moved );
+		giveBack( far, i ); giveBack( near, i ); giveBack( shade, i );
+
+	}
 	let n = 0;
 	for ( let j = 0; j < coinCount; j ++ ) {
 
@@ -95,7 +114,7 @@ export function updateCoins( coins, gd, s, shift, time, dt ) {
 		if ( d > FAR ) continue;
 		drawn[ n ++ ] = i;
 		// Each a little behind the one before it, so that a wave runs along the trail.
-		const x = coinX[ i ], y = coinY[ i ], z = coinZ[ i ] + shift, angle = time * 3.0 + coinZ[ i ] * .16, size = Math.min( 1, ( FAR - d ) / GROW ), full = d < NEAR && near.at[ i ] >= 0;
+		const x = coinX[ i ], y = coinY[ i ], z = coinZ[ i ] + shift, angle = angleAt( coinZ[ i ], time ), size = Math.min( 1, ( FAR - d ) / GROW ), full = d < NEAR && near.at[ i ] >= 0;
 		// It takes its new place, too small to see, a little before it is shown there: then its motion is known when it matters.
 		const a = placeOf( far, i ), b = d < NEAR + 2 ? placeOf( near, i ) : - 1, c = d < SHADE ? placeOf( shade, i ) : - 1;
 		if ( a >= 0 ) put( far.matrix, a, x, y, z, angle, full ? NIL : size );
@@ -106,14 +125,14 @@ export function updateCoins( coins, gd, s, shift, time, dt ) {
 	coins.drawnCount = n;
 	for ( let i = 0; i < POPS; i ++ ) {
 
-		if ( popAge[ i ] > POP + .1 ) continue;
-		const t = popAge[ i ] += dt, u = Math.min( 1, t / POP );
-		// Carried along with the runner while it goes.
-		popZ[ i ] = Math.min( popZ[ i ], - s - .35 );
-		if ( u < 1 ) put( near.matrix, i, popX[ i ], popY[ i ] + .75 * u * ( 2 - u ), popZ[ i ] + shift, t * 26, ( 1 - u * u ) * .85 );
-		else put( near.matrix, i, 0, 0, 0, 0, 0 );
+		if ( popAt[ i ] < 0 ) continue;
+		// Round the runner's side, where one sees it from behind, and into the chest: smaller all the way, faster and faster at the end.
+		const t = popAge[ i ] += dt, u = Math.min( 1, t / POP ), left = 1 - u * u * ( 3 - 2 * u ), out = Math.sin( Math.PI * u );
+		if ( u < 1 ) put( near.matrix, popAt[ i ], cx + popX[ i ] * left + popSide[ i ] * out, cy + popY[ i ] * left + .16 * out, cz + popZ[ i ] * left + .12 * out, popTurn[ i ] + t * ( 3 + 34 * t ), 1 - .92 * u ** 1.3 );
+		else endPop( coins, i );
 
 	}
+	coins.shift = shift;
 	finish( far ); finish( near ); finish( shade );
 
 }

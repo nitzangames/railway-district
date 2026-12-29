@@ -74,6 +74,17 @@ export function placeBody( B, b, x, y, z ) {
 
 }
 
+/** Seconds until someone in the air comes down: on what is under them now, or on what will be under them by then. */
+function airTime( B, b, L, here, ground, world ) {
+
+	const up = B.vy[ b ], y = B.y[ b ], top = y + Math.max( 0, up ) ** 2 / ( 2 * L.gravity ), fall = ( g ) => ( up + Math.sqrt( Math.max( 0, up * up + 2 * L.gravity * ( y - g ) ) ) ) / L.gravity;
+	const t = fall( Math.min( here, y ) ), there = ground( world, b, B.x[ b ], B.z[ b ] + B.vz[ b ] * t, top );
+	if ( Math.abs( there - here ) < .02 || there > top ) return t;
+	const t1 = fall( there ), then = ground( world, b, B.x[ b ], B.z[ b ] + B.vz[ b ] * t1, top );
+	return Math.abs( then - there ) < .35 ? t1 : t;
+
+}
+
 /** One step. ground( world, b, x, z, y ): height of what is underfoot there for someone at height y. */
 export function tickBody( B, b, L, h, ground, world ) {
 
@@ -85,7 +96,9 @@ export function tickBody( B, b, L, h, ground, world ) {
 	B.vz[ b ] = - ( v + Math.max( - rate * h, Math.min( rate * h, goal - v ) ) );
 	// Across it: speed up towards the lane, and slow down in time to stop on it.
 	const dx = B.lane[ b ] - B.x[ b ], top = Math.min( L.sideSpeed * ( .35 + .65 * Math.min( 1, Math.abs( v ) / 6 ) ), Math.sqrt( 2 * L.turnAccel * .8 * Math.abs( dx ) ) ), side = down ? 0 : Math.sign( dx ) * ( Math.abs( v ) < .3 && Math.abs( dx ) < .05 ? 0 : top );
-	B.vx[ b ] += Math.max( - L.turnAccel * h, Math.min( L.turnAccel * h, side - B.vx[ b ] ) );
+	// Never further than the lane in one step: whoever overshoots by a hair every time shakes from side to side for ever.
+	const across = Math.sign( side ) * Math.min( Math.abs( side ), Math.abs( dx ) / h );
+	B.vx[ b ] += Math.max( - L.turnAccel * h, Math.min( L.turnAccel * h, across - B.vx[ b ] ) );
 	if ( Math.abs( dx ) < .004 && Math.abs( B.vx[ b ] ) < .3 ) B.vx[ b ] = 0;
 	B.x[ b ] += B.vx[ b ] * h;
 	B.z[ b ] += B.vz[ b ] * h;
@@ -97,8 +110,8 @@ export function tickBody( B, b, L, h, ground, world ) {
 
 		B.vy[ b ] -= L.gravity * h;
 		B.y[ b ] += B.vy[ b ] * h;
-		const up = B.vy[ b ], drop = Math.max( 0, B.y[ b ] - g );
-		B.left[ b ] = ( up + Math.sqrt( Math.max( 0, up * up + 2 * L.gravity * drop ) ) ) / L.gravity;
+		const up = B.vy[ b ];
+		B.left[ b ] = airTime( B, b, L, g, ground, world );
 		// Down again, or caught up with by a ramp. Someone who is just short of an edge gets their feet onto it.
 		if ( B.y[ b ] <= g && ( up <= 0 || g - B.y[ b ] > 1e-4 ) ) {
 
@@ -152,7 +165,10 @@ export function blendBody( view, was, now, b, k, h ) {
 	view.ground[ b ] = was.ground[ b ] + ( now.ground[ b ] - was.ground[ b ] ) * k;
 	view.t[ b ] = Math.max( 0, now.t[ b ] - ( 1 - k ) * h );
 	view.ahead[ b ] = ( k - 1 ) * h;
-	view.act[ b ] = now.act[ b ]; view.left[ b ] = now.left[ b ]; view.span[ b ] = now.span[ b ];
+	// Between a step in the air and one on the ground they are still in the air: no foot is down before the body is.
+	const above = was.act[ b ] === ACT.AIR && now.act[ b ] !== ACT.AIR;
+	if ( above ) view.t[ b ] = was.t[ b ] + k * h;
+	view.act[ b ] = above ? ACT.AIR : now.act[ b ]; view.left[ b ] = ( above ? 0 : now.left[ b ] ) + ( 1 - k ) * h; view.span[ b ] = now.span[ b ];
 	view.px[ b ] = now.px[ b ]; view.py[ b ] = now.py[ b ]; view.pz[ b ] = now.pz[ b ];
 
 }
@@ -163,5 +179,6 @@ export function rememberBody( was, now, b ) {
 	was.x[ b ] = now.x[ b ]; was.y[ b ] = now.y[ b ]; was.z[ b ] = now.z[ b ];
 	was.vx[ b ] = now.vx[ b ]; was.vy[ b ] = now.vy[ b ]; was.vz[ b ] = now.vz[ b ];
 	was.yaw[ b ] = now.yaw[ b ]; was.ground[ b ] = now.ground[ b ];
+	was.act[ b ] = now.act[ b ]; was.t[ b ] = now.t[ b ];
 
 }

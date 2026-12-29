@@ -192,10 +192,10 @@ export function createPersonMaterials( M, { outfit = 'ember', tone = 'light', un
 		const lip = smoothstep( .45, 1, extra ), nail = smoothstep( .12, .45, extra ).mul( smoothstep( .75, .6, extra ) ), hair = pid;
 		const base = tint( 'skin' );
 		let c = base.mul( mix( S1.c, S2.c, .4 ).mul( 1.12 ) );
-		c = c.mul( big.r.sub( .5 ).mul( .16 ).add( mask( st.mul( 21 ) ).g.sub( .5 ).mul( .13 ) ).add( 1 ) );
+		c = c.mul( big.r.sub( .5 ).mul( .12 ).add( mask( st.mul( 21 ) ).g.sub( .5 ).mul( .08 ) ).add( 1 ) );
 		// Blood close to the surface: cheeks, nose, ears, knuckles.
-		c = mix( c, c.mul( vec3( 1.10, .74, .70 ) ), grime.sub( .28 ).mul( 1.25 ).clamp( 0, .9 ).mul( big.r.mul( .4 ).add( .8 ) ) );
-		c = mix( c, base.mul( vec3( .90, .55, .54 ) ).mul( S1.c.g.mul( .5 ).add( .55 ) ), lip.mul( .55 ) );
+		c = mix( c, c.mul( vec3( 1.05, .78, .75 ) ), grime.sub( .28 ).mul( 1.1 ).clamp( 0, .8 ).mul( big.r.mul( .4 ).add( .8 ) ) );
+		c = mix( c, base.mul( vec3( .84, .43, .44 ) ).mul( S1.c.g.mul( .4 ).add( .64 ) ), lip.mul( .62 ) );
 		c = mix( c, base.mul( vec3( 1.08, .93, .88 ) ), nail.mul( .8 ) );
 		// Stubble is a scatter of dots, cropped hair a thick one.
 		const beard = smoothstep( .02, .28, hair ), crop = smoothstep( .45, .8, hair );
@@ -204,7 +204,7 @@ export function createPersonMaterials( M, { outfit = 'ember', tone = 'light', un
 		c = mix( c, c.mul( .5 ), crop.mul( .75 ) );
 		c = mix( c, tint( 'hair' ), cover.mul( mix( float( .62 ), float( .92 ), crop ) ) );
 		m.colorNode = vec4( c, 1 );
-		m.normalNode = relief( tangent( S1.n.add( S2.n.mul( .9 ) ), 1.35 ), cover.mul( .00012 ) );
+		m.normalNode = relief( tangent( S1.n.add( S2.n.mul( .5 ) ), float( .62 ).sub( lip.mul( .3 ) ) ), cover.mul( .00012 ) );
 		m.roughnessNode = mix( mix( S1.r.mul( .62 ).add( .16 ), float( .36 ), lip.mul( .8 ) ), float( .30 ), nail ).add( hair.mul( .18 ) ).sub( grime.sub( .3 ).mul( .06 ) ).clamp( .28, .9 );
 		m.metalnessNode = float( 0 );
 		m.aoNode = S1.ao.mul( occ );
@@ -218,7 +218,7 @@ export function createPersonMaterials( M, { outfit = 'ember', tone = 'light', un
 		const streak = mask( vec2( th.mul( 1.9 ), a.mul( 1.1 ) ) ).g.mul( .6 ).add( mask( vec2( th.mul( 5.3 ), a.mul( .7 ).add( .4 ) ) ).a.mul( .4 ) ), px = fwidth( a );
 		const iris = tint( 'iris' ).mul( streak.mul( 1.5 ).add( .35 ) ).mul( smoothstep( .46, .34, a ).mul( .75 ).add( .25 ) );
 		const vein = mask( vec2( th.mul( .8 ), a.mul( .5 ) ) ).b;
-		const white = mix( vec3( .74, .70, .665 ), vec3( .62, .40, .355 ), smoothstep( .75, 1.5, a ).mul( .55 ).add( vein.mul( .14 ) ) );
+		const white = mix( vec3( .58, .54, .51 ), vec3( .50, .30, .27 ), smoothstep( .75, 1.5, a ).mul( .55 ).add( vein.mul( .14 ) ) );
 		let c = mix( iris, white, smoothstep( float( .43 ), px.add( .50 ), a ) );
 		c = c.mul( smoothstep( float( .155 ), px.add( .185 ), a ) );
 		// The lids and lashes shade the ball where they meet it, the upper one most.

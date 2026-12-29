@@ -6,7 +6,7 @@ import { ceilingAt, topOf } from '../sim/courseLogic.js';
 
 const ease = ( now, want, rate, dt ) => want + ( now - want ) * Math.exp( - rate * dt );
 const lerp = ( a, b, t ) => a + ( b - a ) * t;
-const BACK = 5.1, UP = 2.95, ROOM = .55, PULL = 130;
+const BACK = 5.1, UP = 2.95, ROOM = .55, PULL = 130, ASIDE = .95;
 
 export function createGameCamera( camera ) {
 
@@ -17,7 +17,7 @@ export function createGameCamera( camera ) {
 		mix: 0,						// 0: portrait before the start, 1: running
 		end: 0,						// 1: after a fall
 		near: 0,					// 1: the watchman is at the runner's heels, and needs room in the picture
-		away: 0,					// to the side they are not on
+		away: 0, awayV: 0,			// metres to the side they are not on, so that they do not cover the runner
 		caught: 0, aside: 0,
 		heard: 0					// events seen so far
 	};
@@ -45,7 +45,6 @@ export function updateCamera( cam, gd, dt, shift, time ) {
 
 	const seen = gd.chaseNear * ( 1 - cam.end );
 	cam.near = ease( cam.near, seen, 3.2, dt );
-	cam.away = ease( cam.away, - gd.chaseSide * seen, 3, dt );
 	cam.caught = ease( cam.caught, gd.caught ? 1 : 0, 2.2, dt );
 
 	// Follow across with a little inertia, looking slightly to where they are going.
@@ -96,6 +95,9 @@ export function updateCamera( cam, gd, dt, shift, time ) {
 
 	}
 	if ( left < right && ( cam.x < left - .2 || cam.x > right + .2 ) ) { cam.x = Math.min( right + .2, Math.max( left - .2, cam.x ) ); cam.vx = 0; }
+	// Room for the watchman, but not at the price of a train alongside.
+	const free = Math.max( Math.min( 0, left - cam.x ), Math.min( Math.max( 0, right - cam.x ), - gd.chaseSide * ASIDE * seen ) );
+	for ( let t = dt; t > 0; t -= 1 / 120 ) { const h = Math.min( t, 1 / 120 ); cam.awayV += ( 49 * ( free - cam.away ) - 14 * cam.awayV ) * h; cam.away += cam.awayV * h; }
 	const room = ceilingAt( gd, - camZ ), most = Math.min( room, ceilingAt( gd, - camZ + 4 ), ceilingAt( gd, - camZ + 8 ) ) - .4;
 	const tall = lerp( UP + .28 * cam.near, lerp( 1.9, 1.75, cam.caught ), e ), press = Math.max( 0, cam.y + tall - most );
 	cam.under += Math.max( - 2 * dt, Math.min( 2.4 * dt, ease( cam.under, press, 9, dt ) - cam.under ) );
@@ -105,7 +107,7 @@ export function updateCamera( cam, gd, dt, shift, time ) {
 	// After the end it stands to one side, as far as there is room.
 	const aside = Math.max( Math.min( 0, left - cam.x ), Math.min( Math.max( 0, right - cam.x ), lerp( 1.15, - gd.chaseSide * 1.9, cam.caught ) ) );
 	cam.aside = ease( cam.aside, aside, 5, dt );
-	const px = lerp( lerp( 1.35 + turn * .35, sway + .22 * cam.away, m ), cam.aside, e ), py = lerp( 1.32, tall + bob - cam.under, m );
+	const px = lerp( lerp( 1.35 + turn * .35, sway + cam.away, m ), cam.aside, e ), py = lerp( 1.32, tall + bob - cam.under, m );
 	const ax = lerp( lerp( - .55, 0, m ), .1, e ), ay = lerp( lerp( 1.12, 1.20 - cam.under * .4, m ), lerp( .45, 1.02, cam.caught ), e ), az = lerp( lerp( - 2.4, - 6.2, m ), lerp( - .1, .30, cam.caught ), e );
 	const y = cam.y + py + cam.dip;
 	camera.position.set( cam.x + px, Math.min( y, room - .25 ), camZ + shift );

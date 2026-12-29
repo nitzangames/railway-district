@@ -149,6 +149,7 @@ whether every one can be got through.
 | `src/render` | Materials, frame graph, light volume, and `submit.js`, which sends the graphics card only the numbers that changed |
 | `tools/shot.mjs`, `tools/diff.mjs`, `tools/crop.mjs`, `tools/check-live.mjs`, `tools/check-inspect.mjs` | Captures, image comparison, enlarged crops, interaction checks for the review scene and the inspection page |
 | `tools/check-game.mjs`, `tools/check-camera.mjs`, `tools/check-play.mjs`, `tools/profile.mjs` | Rules test without pictures, the camera followed through whole runs (jolts, trains and bridges in its way, runner in view), a run through the game page as a person would play it, frame times during play (`--live` for what really arrives on screen) |
+| `tools/check-jumps.mjs` | Whether legs, feet and hips move smoothly through every kind of jump and landing, at 60, 144 and 200 pictures a second (`--name=watchman`, `--only=5 --trace`) |
 | `tools/check-steps.mjs`, `tools/tune-steps.mjs` | Whether every step is smooth, also in slow motion; looks for better knee and hip timing in `src/character/gait.js` |
 | `tools/check-motion.mjs`, `tools/check-studio.mjs`, `tools/film.mjs` | Movement tests, interaction check for the studio and the run along the platform, film strips |
 | `tools/zfight.mjs` | Finds surfaces that overlap closely enough to flicker |

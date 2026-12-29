@@ -10,14 +10,81 @@ EYE_R = .0121
 class Face:
     """Numbers that make a face someone's. All are factors around 1 unless noted; metres where noted."""
 
-    def __init__(self, width=1.0, jaw=1.0, nose=1.0, nose_width=1.0, lips=1.0, brow=1.0, cheek=1.0, chin=1.0, eyes=1.0, gaunt=1.0, k=1.0):
+    def __init__(self, width=1.0, jaw=1.0, nose=1.0, nose_width=1.0, lips=1.0, brow=1.0, cheek=1.0, chin=1.0, eyes=1.0, gaunt=1.0, lines=.5, k=1.0):
         self.__dict__.update({a: b for a, b in locals().items() if a != 'self'})
 
 
-def head(f=Face(), h=.0018, neck=1.0):
+def _s(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def _g(x, r):
+    return np.exp(-(x / r) ** 2)
+
+
+def _arch(t):
+    return np.maximum(np.sin(np.pi * t), 0)
+
+
+class Lips:
+    """Where the lips are and how full, as functions of the place seen from the front. Everything about the mouth is taken from here: shape, colour, beard."""
+
+    def __init__(self, f):
+        self.w, self.full = .0262, f.lips
+
+    def lines(self, x):
+        """Heights of the upper border, the line where they meet, and the lower border."""
+        t = np.clip(np.abs(x) / self.w, 0, 1)
+        mid = -.0722 - .0008 * _g(x, .0052) + .0004 * np.sin(np.pi * t) + .0004 * t ** 3
+        up = np.interp(np.abs(x), [0, .0030, .0062, .0110, .0170, .0225, self.w], [.0062, .0067, .0076, .0066, .0043, .0019, 0]) * (.55 + .45 * self.full)
+        lo = .0096 * np.maximum(1 - t ** 2.3, 0) ** .85 * (.45 + .55 * self.full)
+        return mid + up, mid, mid - lo
+
+    def relief(self, x, y):
+        """Metres the face stands out here because of the mouth."""
+        ax = np.abs(x)
+        top, mid, low = self.lines(x)
+        t = np.clip(ax / self.w, 0, 1)
+        fade = np.maximum(1 - t ** 2.6, 0) ** .7
+        u = np.clip((y - mid) / np.maximum(top - mid, 1e-4), 0, 3)
+        v = np.clip((mid - y) / np.maximum(mid - low, 1e-4), 0, 3)
+        # Upper lip: rolls out of the line where they meet, flat towards its border, which is a fine ridge; lower lip: rounder and fuller.
+        upper = .0027 * _arch(np.clip(u, 0, 1) ** .62) ** .8 * (.8 + .2 * _g(ax, .006)) + .0012 * _s(.0, .75, u) * (1 - _s(1.0, 1.75, u))
+        lower = .0043 * _arch(np.clip(v, 0, 1) ** .74) ** .85 * (.88 + .12 * _g(ax - .0075, .005)) + .0004 * _s(.2, .9, v) * (1 - _s(1, 1.5, v))
+        d = np.where(y > mid, upper, lower) * fade * (.4 + .6 * self.full)
+        d = d - .0019 * _g(y - mid, .00115) * (1 - _s(self.w * .90, self.w * 1.04, ax))                 # the line
+        d = d - .0017 * _g(np.hypot(ax - self.w - .0004, (y - mid) * .8), .0034)      # corners lie in a small hollow
+        # Groove from the nose to the bow of the upper lip, between two soft ridges.
+        phil = _s(-.0660, -.0620, y) * _s(-.0490, -.0530, y)
+        d = d + phil * (.0006 * _g(ax - .0060, .0021) - .0010 * _g(ax, .0034))
+        # Hollow between the lower lip and the chin.
+        return d - .0026 * _g(y + .0885 + .10 * ax, .0050) * (1 - _s(.010, .024, ax))
+
+    def mask(self, x, y, soft=.0007):
+        """1 on the red of the lips."""
+        top, mid, low = self.lines(x)
+        return _s(-soft, soft, np.minimum(top - y, y - low)) * (1 - _s(self.w - .0025, self.w + .0002, np.abs(x)))
+
+
+def fold(x, y):
+    """Metres the skin stands out along the fold from the wing of the nose past the corner of the mouth: a crease and the cheek above it."""
+    ax = np.abs(x)
+    line = np.interp(y, [-.082, -.074, -.066, -.056, -.047, -.040], [.0375, .0358, .0325, .0272, .0218, .0186])
+    on = _s(-.082, -.066, y) * _s(-.0365, -.0440, y)
+    return on * (.0011 * _g(ax - line - .0060, .0060) - .0010 * _g(ax - line, .0021))
+
+
+def lids(f):
+    """Outline of the open eye: half its length, height of the upper and of the lower lid's edge over the eye's middle at t = -1 (inner corner) .. 1."""
+    op = f.eyes
+    return .0143, lambda t: .0050 * op * np.maximum(1 - np.abs(t + .12) ** 2.5 / 1.32, 0) ** .9 + .0004 * t, lambda t: -.0050 * np.maximum(1 - np.abs(t - .10) ** 2.3 / 1.24, 0) ** .85
+
+
+def head(f=Face(), h=.0014, neck=1.0):
     """The skin of head and neck as a Vox in the head frame."""
-    v = Vox((-.115, -.265, -.150), (.115, .128, .135), h, reach=.045)
-    w = f.width
+    v = Vox((-.115, -.265, -.150), (.115, .128, .135), h, reach=.040)
+    w, j = f.width, f.jaw
     B = lambda s, k: v.add(s, k, True)
     C = lambda s, k: v.cut(s, k, True)
     # Skull.
@@ -25,82 +92,86 @@ def head(f=Face(), h=.0018, neck=1.0):
     v.add(ell((0, .044, -.030), (.063 * w, .056, .0625), p=2.2), .03)
     # Face from brow to chin.
     v.add(sweep([(0, y, z, a * w, b) for y, z, a, b in (
-        (.030, -.026, .064, .0660), (-.012, -.030, .0620, .0620), (-.040, -.034, .0575 * f.gaunt, .0610), (-.066, -.040, .0490 * f.jaw, .0565), (-.088, -.049, .0375 * f.jaw, .0465), (-.104, -.060, .025 * f.jaw, .0320))], p=2.25, axis=-Y), .02)
-    B(cone((.0455 * f.jaw * w, -.064, -.008), (.013 * f.jaw, -.1055, -.076), .0130, .0120), .030)          # jaw line
-    B(ell((.050 * w, -.030, -.026), (.0155, .034, .024), rot(Z, 6)), .025)                                 # chewing muscle
-    B(ell((.0425 * w * f.cheek, -.0225, -.0640), (.0175, .0110, .0165), rot(Y, -32) @ rot(Z, -14)), .030)     # cheekbone
-    B(cone((.0500 * w * f.cheek, -.017, -.050), (.0650 * w, -.009, -.008), .0070, .005), .028)
-    B(ell((.0330 * w, -.0480, -.0680), (.0165, .0220, .0180)), .030)                # and its arch back to the ear
-    v.add(ell((0, -.1015, -.0835 - .004 * (f.chin - 1)), (.0175 * f.chin, .0135, .0135)), .018)            # chin
+        (.030, -.026, .064, .0660), (-.012, -.030, .0610, .0610), (-.040, -.034, .0555 * f.gaunt, .0590), (-.066, -.040, .0500 * j, .0560), (-.087, -.047, .0385 * j, .0465), (-.099, -.055, .0235 * j, .0335))], p=2.3, axis=-Y), .02)
+    B(ell((.0490 * w * j, -.0580, -.0060), (.0085, .0170, .0170), rot(X, -18)), .024)                       # corner of the jaw
+    B(cone((.0475 * j * w, -.0690, -.0100), (.0165 * j, -.1015, -.0740), .0105, .0088), .022)               # and its edge
+    B(ell((.0505 * w, -.0330, -.0230), (.0130, .0300, .0200), rot(Z, 5)), .024)                             # chewing muscle
+    B(ell((.0440 * w * f.cheek, -.0205, -.0635), (.0165, .0095, .0150), rot(Y, -34) @ rot(Z, -16)), .026)   # cheekbone
+    B(cone((.0520 * w * f.cheek, -.0150, -.0500), (.0660 * w, -.0080, -.0080), .0060, .0045), .024)         # and its arch back to the ear
+    B(ell((.0320 * w, -.0420, -.0740), (.0150, .0190, .0145), rot(Z, 14)), .026)                            # flesh beside the nose
+    v.add(ell((0, -.0995, -.0860 - .005 * (f.chin - 1)), (.0135 * f.chin, .0095, .0125)), .014)             # chin
+    B(ell((.0088 * f.chin, -.1035, -.0820), (.0080, .0070, .0090)), .010)
     # Brow and sockets.
     b = f.brow
-    B(cone((.010, .0145, -.0885), (.030, .0195, -.0840), .0078 * b, .0078 * b), .016)
-    B(cone((.030, .0195, -.0840), (.0475 * w, .0120, -.0665), .0078 * b, .0070 * b), .016)
-    C(ell((.0325, .0000, -.1035), (.0180, .0118, .0170), rot(Z, -4)), .012)
-    C(ell((.0175, -.002, -.0995), (.0065, .011, .0100)), .010)
+    B(cone((.0085, .0140, -.0880), (.029, .0185, -.0845), .0074 * b, .0078 * b), .014)
+    B(cone((.029, .0185, -.0845), (.0480 * w, .0110, -.0665), .0078 * b, .0066 * b), .014)
+    C(ell((.0325, .0005, -.1045), (.0195, .0125, .0175), rot(Z, -5)), .012)
+    C(ell((.0165, -.0010, -.1000), (.0060, .0110, .0105)), .009)
     # Eyelids: a skin over the eyeball, opened along an almond.
     e = EYE
-    B(ball(e, EYE_R + .0019), .0060)
-    B(ell(e + (.002, -.0125, .0012), (.0135, .0050, .0105)), .008)                                          # the soft bag below
-    lidm = rot(Z, 5)
-    B(cone(e + (-.0125, .0058, -.0060), e + (.0010, .0094, -.0092), .0022, .0026), .005)                    # fold above the upper lid
-    B(cone(e + (.0010, .0094, -.0092), e + (.0150, .0050, -.0040), .0026, .0022), .005)
-    op = f.eyes
+    B(ball(e, EYE_R + .0017), .0060)
+    B(ell(e + (.003, -.0128, .0016), (.0140, .0046, .0100)), .009)                                          # the soft bag below
+    long, upper, under = lids(f)
+    lean = rot(Z, 4)
+
+    def across(x, y):
+        x = np.abs(x)
+        return (x - e[0]) * lean[0, 0] + (y - e[1]) * lean[1, 0], (x - e[0]) * lean[0, 1] + (y - e[1]) * lean[1, 1]
+
+    # The fold above the upper lid, and the skin that hangs over it.
+    def crease(x, y, z):
+        a, c = across(x, y)
+        t = a / .0175
+        at = .0092 - .0052 * np.abs(t + .05) ** 2.2
+        on = (1 - _s(.72, 1.05, np.abs(t))) * _s(-.060, -.070, z)
+        lash = c - upper(np.clip(a / long, -1, 1))
+        return on * (.0013 * _g(c - at - .0030, .0030) - .0015 * _g(c - at, .0010) + .0005 * _g(lash - .0010, .0011) * (np.abs(a) < long)) - on * .0006 * _g(c + .0105 - .0030 * t * t, .0013)
+    v.swell(crease, (-.058, -.022, -.125), (.058, .024, -.055))
 
     def almond(x, y, z):
-        a, c = (x - e[0]) * lidm[0, 0] + (y - e[1]) * lidm[1, 0], (x - e[0]) * lidm[0, 1] + (y - e[1]) * lidm[1, 1]
-        t = np.clip(np.abs(a + .0006) / .0142, 0, 1)
-        up, dn = .0043 * op * (1 - t ** 2.4), .0050 * (1 - t ** 2.0)
-        d = np.maximum(c - up + .0004, -c - dn)
-        d = np.maximum(d, np.abs(a + .0006) - .0142)
-        return np.maximum(d * .85, z - (e[2] - .0010))
-    C(Shape(almond, e - (.017, .012, .03), e + (.017, .012, .0)), .0012)
-    B(ell((.0166, -.0018, -.0815), (.0028, .0022, .0030)), .003)                                            # tear duct
+        a, c = (x - e[0]) * lean[0, 0] + (y - e[1]) * lean[1, 0], (x - e[0]) * lean[0, 1] + (y - e[1]) * lean[1, 1]
+        t = np.clip(a / long, -1, 1)
+        d = np.maximum(np.maximum(c - upper(t), under(t) - c), np.abs(a) - long)
+        # Only down to just under the front of the eyeball, and beside it no deeper than its edge: no gap opens at the corners.
+        ball_ = e[2] + .0008 - np.sqrt(np.maximum(EYE_R ** 2 - (x - e[0]) ** 2 - (y - e[1]) ** 2, .0046 ** 2))
+        return np.maximum(d * .85, (z - ball_) * .7)
+    C(Shape(almond, e - (.018, .012, .03), e + (.018, .012, .0)), .0010)
+    B(ell((.0172, -.0012, -.0808), (.0024, .0017, .0024)), .0020)                                           # tear duct
     # Nose.
     n, nw = f.nose, f.nose_width
-    v.add(cone((0, .007, -.0880), (0, -.016, -.0985 - .004 * (n - 1)), .0062, .0068), .013)
-    v.add(cone((0, -.016, -.0985 - .004 * (n - 1)), (0, -.0365, -.1115 - .009 * (n - 1)), .0066, .0074), .010)
-    v.add(ell((0, -.0383, -.1130 - .010 * (n - 1)), (.0088 * nw, .0074, .0080)), .008)
-    B(ell((.0056 * nw, -.0400, -.1120 - .009 * (n - 1)), (.0054, .0056, .0066)), .006)
-    B(ell((.0125 * nw, -.0425, -.1010), (.0050, .0064, .0095), rot(Y, -16)), .0065)
-    B(ell((.0135 * nw, -.0410, -.0950), (.0065, .0085, .0070)), .012)
-    v.add(cone((0, -.0448, -.1130), (0, -.0510, -.1010), .0030, .0036), .005)                                # between the nostrils
-    C(ell((.0064 * nw, -.0486, -.1060), (.0032, .0046, .0060), rot(Y, 18) @ rot(X, -14)), .0026)
-    C(cone((.0190 * nw, -.041, -.1015), (.0300, -.0660, -.0985), .0028, .0022), .012)                        # fold from nose to mouth
-    # Mouth.
-    v.add(ell((0, -.0705, -.0836), (.0285, .0205, .0160)), .019)
-    v.cut(cone((0, -.0545, -.1055), (0, -.0610, -.1065), .0020, .0024), .005)                                # groove above the lip
-    l = f.lips
-    skin = v.like()
-    xs = np.array([0, .0066, .0142, .0214, .0272])
-
-    def along(ys, rs, sink, k, op, field):
-        q = [(x, y, field.front(x, y) + s) for x, y, s in zip(xs, ys, sink)]
-        for i in range(len(xs) - 1):
-            op(cone(q[i], q[i + 1], rs[i], rs[i + 1]), k)
-    along((-.0683, -.0676, -.0686, -.0704, -.0719), np.array((.0030, .0033, .0031, .0023, .0012)) * l, (.0025, .0024, .0025, .0025, .0019), .0046, B, skin)
-    along((-.0774, -.0772, -.0762, -.0744, -.0725), np.array((.0043, .0042, .0036, .0025, .0012)) * l, (.0036, .0036, .0034, .0028, .0019), .0046, B, skin)
-    lips = v.like()
-    along((-.0727, -.0724, -.0726, -.0726, -.0721), (.0008, .0008, .0008, .0007, .0006), (.0002, .0002, .0002, .0002, .0002), .0022, C, lips)
-    y = -.0878
-    v.cut(cone((-.012, y, skin.front(0, y) - .0022), (.012, y, skin.front(0, y) - .0022), .0034, .0034), .012)     # and below the lower one
+    T = lambda z: z - .008 * (n - 1)
+    v.add(cone((0, .0070, -.0895), (0, -.0150, T(-.1005)), .0046, .0052), .013)
+    v.add(cone((0, -.0150, T(-.1005)), (0, -.0350, T(-.1130)), .0052, .0068), .010)
+    B(cone((.0045, -.0060, -.0890), (.0070, -.0300, -.0985), .0040, .0050), .012)                            # its sides
+    v.add(ell((0, -.0380, T(-.1140)), (.0080 * nw, .0072, .0082)), .007)
+    B(ell((.0046 * nw, -.0390, T(-.1140)), (.0050, .0054, .0068)), .006)
+    B(ell((.0122 * nw, -.0425, -.1015), (.0046, .0064, .0092), rot(Y, -18) @ rot(X, 12)), .0055)
+    B(ell((.0125 * nw, -.0400, -.0945), (.0066, .0080, .0070)), .010)
+    v.add(cone((0, -.0445, T(-.1130)), (0, -.0500, -.1020), .0028, .0036), .005)                             # between the nostrils
+    C(ell((.0062 * nw, -.0482, -.1070), (.0030, .0042, .0062), rot(Y, 18) @ rot(X, -14)), .0022)
+    crook = lambda x, y, z: -.0011 * _g(np.hypot(np.hypot(np.abs(x) - .0150 * nw, y + .0385), z + .1010), .0032)
+    v.swell(crook, (-.03, -.05, -.12), (.03, -.026, -.085))                                                # behind the wings
+    # Mouth: over the curve of the teeth.
+    v.add(ell((0, -.0720, -.0800), (.0320, .0230, .0205)), .024)
+    lips = Lips(f)
+    v.swell(lambda x, y, z: (lips.relief(x, y) + f.lines * fold(x, y)) * _s(-.070, -.082, z), (-.050, -.106, -.130), (.050, -.034, -.066))
     # Ears.
-    ear = rot(Y, 24) @ rot(X, -10)
-    c = np.array([.0745 * w, -.006, .012])
+    ear = rot(Y, 27) @ rot(Z, -9) @ rot(X, -10)
+    c = np.array([.0715 * w, -.007, .010])
     at = lambda x, y, z: c + ear @ np.array([x, y, z])
-    B(ell(at(.0045, .002, .0055), (.0050, .0305, .0185), ear), .007)
-    B(ell(at(-.004, -.004, -.004), (.0080, .0200, .0100), ear), .010)
-    rim = [at(*p) for p in ((.003, -.002, -.010), (.006, .014, -.0125), (.009, .027, -.004), (.011, .030, .008), (.012, .020, .0185), (.011, .004, .0195), (.009, -.012, .0145), (.007, -.022, .006))]
-    rad = (.0022, .0024, .0026, .0028, .0028, .0026, .0026, .0030)
+    B(ell(at(.0025, .003, .0050), (.0040, .0280, .0170), ear), .005)
+    B(ell(at(-.0050, -.002, -.002), (.0075, .0180, .0100), ear), .009)
+    rim = [at(*p) for p in ((.0020, .001, -.0085), (.0035, .015, -.0112), (.0050, .0255, -.0055), (.0060, .0295, .0050), (.0068, .0220, .0165), (.0064, .0070, .0200), (.0052, -.0085, .0165), (.0036, -.0195, .0090))]
+    rad = (.0018, .0022, .0024, .0025, .0025, .0023, .0021, .0021)
     for i in range(len(rim) - 1):
-        B(cone(rim[i], rim[i + 1], rad[i], rad[i + 1]), .003)
-    B(ell(at(.0065, -.027, .0015), (.0040, .0080, .0070), ear), .005)
-    C(ell(at(.0115, -.003, .0010), (.0070, .0120, .0078), ear), .003)
-    C(cone(at(.0125, .013, .0130), at(.0120, .021, .004), .0032, .0030), .003)
-    B(cone(at(.0085, .008, .0105), at(.0075, -.011, .0105), .0026, .0026), .003)
-    B(ell(at(.0055, -.004, -.0100), (.0034, .0060, .0040), ear), .003)
+        B(cone(rim[i], rim[i + 1], rad[i], rad[i + 1]), .0028)
+    B(ell(at(.0024, -.0250, .0035), (.0032, .0070, .0062), ear), .005)                                      # lobe
+    C(ell(at(.0078, -.0035, .0015), (.0062, .0112, .0074), ear), .003)                                      # hollow
+    C(cone(at(.0072, .0140, .0120), at(.0066, .0210, .0030), .0027, .0023), .0025)
+    B(cone(at(.0046, .0105, .0098), at(.0042, -.0100, .0116), .0022, .0022), .0028)
+    B(ell(at(.0036, -.0045, -.0090), (.0026, .0052, .0036), ear), .003)
     # Neck: from the skull down into the collar.
-    v.add(sweep([(0, -.040, .022, .050 * neck, .052), (0, -.085, .017, .053 * neck, .055), (0, -.140, .022, .056 * neck, .056), (0, -.200, .030, .064 * neck, .060), (0, -.262, .036, .085 * neck, .066)], axis=-Y), .028)
+    v.add(sweep([(0, -.040, .022, .050 * neck, .052), (0, -.085, .017, .053 * neck, .055), (0, -.140, .022, .056 * neck, .056), (0, -.200, .030, .064 * neck, .060), (0, -.262, .036, .085 * neck, .066)], axis=-Y), .022)
     B(cone((.054 * w, -.042, .020), (.034, -.130, -.012), .0115, .0115), .014)
     B(cone((.034, -.130, -.012), (.011, -.212, -.030), .0115, .0080), .014)
     v.add(ell((0, -.140, -.0310), (.011, .016, .011)), .014)

@@ -18,7 +18,7 @@ try {
 	p.on( 'console', m => /error|warn/.test( m.type() ) && say( `${m.type()}: ${m.text()}` ) );
 	p.on( 'pageerror', e => { code = 1; say( 'PAGE ERROR ' + ( e.stack || e.message ) ); } );
 	await p.exposeFunction( 'chunk', ( shot, size, key, base64 ) => { ( files[ shot ] ??= {} )[ size ] ??= []; files[ shot ][ size ].push( [ key, base64 ] ); } );
-	await p.goto( `${url}?auto&w=${w}&h=${h}&scale=1&dof=1&${opt.q || ''}` );
+	await p.goto( `${url}?auto&w=${w}&h=${h}&scale=1&dof=1&full&${opt.q || ''}` );
 	await p.waitForFunction( 'window.ready === true', { timeout: 90000 } );
 	const list = await p.evaluate( async () => { window.S = await import( '/tools/trailer/stage.js?' + Date.now() ); return S.SHOTS.map( ( s ) => s.id ); } ), wanted = names.length ? names : list;
 	if ( look ) {

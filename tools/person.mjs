@@ -15,7 +15,7 @@ const run = ( ...a ) => new Promise( ( done ) => {
 
 	let out = '';
 	const p = spawn( blender, [ '-b', '--factory-startup', '--python-exit-code', '1', '--python', 'tools/gen/human/figure.py', '--', ...a ] );
-	const take = ( d ) => { out += d; for ( const l of String( d ).split( /\r?\n/ ) ) if ( /^(DRAPED|BUILT|SETTING)|^  \w+ +\d+s$/.test( l ) ) console.log( l ); };
+	const take = ( d ) => { out += d; for ( const l of String( d ).split( /\r?\n/ ) ) if ( /^(DRAPED|UNFOLD|BUILT|SETTING)|^  \w+ +\d+s$/.test( l ) ) console.log( l ); };
 	p.stdout.on( 'data', take );
 	p.stderr.on( 'data', take );
 	p.on( 'close', ( code ) => { if ( code ) console.error( out.trim().split( '\n' ).slice( - 14 ).join( '\n' ) ); done( code ); } );

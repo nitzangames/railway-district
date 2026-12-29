@@ -130,13 +130,14 @@ class UpscaleNode extends TAAUNode {
 			const texel = isEdge.select( nearTexel, tapF.clamp( vec2( 0 ), size.sub( 1 ) ) ).toVar();
 			const from = this._reprojection.getHistoryUV( at, texel ).toVar();
 			const own = tapF.clamp( vec2( 0 ), size.sub( 1 ) ).toVar(), here = depths[ 4 ];
-			const rim = isEdge.and( here.greaterThan( near.mul( 1.06 ) ) ).select( this._reprojection.getHistoryUV( at, own ).sub( from ).mul( size ).length().smoothstep( .3, 1.5 ), float( 0 ) ).toVar();
+			const ownFrom = this._reprojection.getHistoryUV( at, own ).toVar();
+			const rim = isEdge.and( here.greaterThan( near.mul( 1.06 ) ) ).select( ownFrom.sub( from ).mul( size ).length().smoothstep( .3, 1.5 ), float( 0 ) ).toVar();
 			if ( this.skyFrom ) from.assign( isBackgroundDepth( this.depthNode.load( texel ).r ).select( this.skyFrom( at ), from ) );
 			// What was there a frame ago, measured from where the camera is now.
 			// Taken as a range over the pixel's surroundings, like the present, or every blade and wire would count as a change.
 			const rp = this._reprojection, before = [ [ 0, 0 ], [ - 1, - 1 ], [ 1, - 1 ], [ - 1, 1 ], [ 1, 1 ] ].map( ( [ x, y ] ) => rp.previousDepthNode.sample( from.add( vec2( x, y ).div( size ) ) ).r.toVar() );
 			const wasAt = ( d ) => rp.cameraViewMatrix.mul( rp.previousCameraWorldMatrix.mul( vec4( getViewPosition( from, d, rp.previousCameraProjectionMatrixInverse ), 1 ) ) ).z.negate().toVar();
-			const wasA = wasAt( before.reduce( ( a, b ) => min( a, b ) ) ), wasB = wasAt( before.reduce( ( a, b ) => max( a, b ) ) );
+			const least = before.reduce( ( a, b ) => min( a, b ) ).toVar(), most = before.reduce( ( a, b ) => max( a, b ) ).toVar(), wasA = wasAt( least ), wasB = wasAt( most );
 			const wasNear = min( wasA, wasB ).toVar(), wasFar = max( wasA, wasB ).toVar();
 
 			const inside = from.greaterThanEqual( 0 ).all().and( from.lessThanEqual( 1 ).all() ).toVar();
@@ -148,7 +149,21 @@ class UpscaleNode extends TAAUNode {
 
 			}
 			lively = lively.toVar();
-			const uncovered = wasFar.lessThan( near.mul( 1 - this.distanceTolerance ) ).or( lively.and( wasNear.lessThan( near.mul( .96 ) ) ) ).toVar();
+			// At rest: was the nearer thing not just beside this spot but on it, together with two neighbouring corners, and is it out of reach
+			// now? Then it has moved away by more than a pixel, if there is a nearer thing close by that does move. Without one it is only the jitter,
+			// which finds and misses posts and wires in turns.
+			const half = least.add( most ).mul( .5 ).toVar(), nearIsLess = wasA.lessThan( wasB ).toVar(), on = before.map( ( d ) => d.lessThan( half ).equal( nearIsLess ).toVar() );
+			const left = on[ 0 ].and( on[ 1 ].and( on[ 2 ].or( on[ 3 ] ) ).or( on[ 4 ].and( on[ 2 ].or( on[ 3 ] ) ) ) )
+				.and( wasNear.lessThan( near.mul( .93 ) ) ).and( at.sub( from ).mul( size ).length().lessThan( .5 ) );
+			let passing = null;
+			for ( const [ x, y ] of [ [ - 4, - 4 ], [ 4, - 4 ], [ - 4, 4 ], [ 4, 4 ], [ - 12, 0 ], [ 12, 0 ], [ 0, - 12 ], [ 0, 12 ] ] ) {
+
+				const q = tapF.add( vec2( x, y ) ).clamp( vec2( 0 ), size.sub( 1 ) ).toVar();
+				const m = dist( this.depthNode.load( q ).r ).lessThan( near.mul( .93 ) ).and( this._reprojection.getHistoryUV( at, q ).sub( ownFrom ).mul( size ).length().greaterThan( .3 ) );
+				passing = passing ? passing.or( m ) : m;
+
+			}
+			const uncovered = left.and( passing ).or( wasFar.lessThan( near.mul( 1 - this.distanceTolerance ) ) ).or( lively.and( wasNear.lessThan( near.mul( .96 ) ) ) ).toVar();
 			const valid = inside.and( uncovered.not() ).and( this.restart.lessThan( .5 ) ).toVar();
 
 			// New frame: Lanczos-weighted 3x3 samples around the pixel, plus their mean and spread.
@@ -200,7 +215,11 @@ class UpscaleNode extends TAAUNode {
 			const steady = share.mul( speed.mul( this.motionWeight ).add( between.mul( this.phaseWeight ) ).add( this.currentFrameWeight ) ).mul( mix( float( 1 ), float( this.farWeight ), fine ) ).saturate();
 			const renew = rim.mul( fine.oneMinus() ).mul( this.rimWeight );
 			const weight = valid.select( max( max( steady, renew ), share.div( count.add( share ).max( 1e-3 ) ) ), float( 1 ) ).toVar();
-			const frames = valid.select( share.greaterThan( 1e-3 ).select( share.div( weight.max( 1e-4 ) ), count ), share.max( .05 ) );
+			// Right behind the outline of something that moves by itself, a resting pixel has some of that thing's colour in it. It must not
+			// count on what it has seen, or every position of the outline would stay behind on it as a line.
+			const tinged = rim.mul( at.sub( ownFrom ).mul( size ).length().smoothstep( .3, .8 ).oneMinus() );
+			const seen = valid.select( share.greaterThan( 1e-3 ).select( share.div( weight.max( 1e-4 ) ), count ), share.max( .05 ) ).toVar();
+			const frames = mix( seen, min( seen, 1 ), tinged );
 			const landed = from.add( vec2( tap0 ).add( .5 ).add( this._jitterOffset ).sub( p ).div( size ) );
 			const fixed = hist.rgb.add( mid.rgb ).sub( safeHalfFloat( history.sample( landed ) ).rgb ).clamp( lo.rgb.sub( reach.rgb.mul( this.overshoot ) ).max( 0 ), hi.rgb.add( reach.rgb.mul( this.overshoot ) ).min( 1 ) );
 			const next = valid.select( mix( now.rgb, fixed, moved.length().smoothstep( .01, .08 ).oneMinus() ), now.rgb );

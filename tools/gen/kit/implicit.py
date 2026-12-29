@@ -225,6 +225,16 @@ class Vox:
             self.d[w] = -smin(-self.d[w], np.broadcast_to(s.fn(*q), self.d[w].shape).astype(np.float32), k)
         return self.cut(mirror(s), k) if both else self
 
+    def swell(self, fn, lo, hi):
+        """Raise the surface by fn(x, y, z) metres (lower it where that is negative) within a box, at whose sides fn has faded to nothing."""
+        s = Shape(fn, lo, hi)
+        w, q = self._win(s)
+        if self.ops is not None:
+            self.ops.append((0, s, 0))
+        if min(x.stop - x.start for x in w) > 0:
+            self.d[w] -= np.broadcast_to(fn(*q), self.d[w].shape).astype(np.float32)
+        return self
+
     def keep(self, s, k=0.0):
         """Intersection."""
         self.ops = None
@@ -271,7 +281,7 @@ class Vox:
             if len(i):
                 p = P[i]
                 e = s.at(p) if s.at else s.fn(p[:, 0], p[:, 1], p[:, 2])
-                d[i] = smin(d[i], e, k) if sign > 0 else -smin(-d[i], e, k)
+                d[i] = d[i] - e if not sign else smin(d[i], e, k) if sign > 0 else -smin(-d[i], e, k)
         return d
 
     def settle(self, P, n=2, e=2e-4):

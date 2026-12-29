@@ -91,7 +91,7 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 	function layered( name, o ) {
 
 		o = { base: 'paint', scale: 1, tint: null, vary: .06, metal: 0, wear: 0, under: 'rust', spots: 0, rust: 0, runs: .5, dirt: .6, dust: .35, splash: 0, porous: .5, normal: 1, rough: [ 1, 0 ], detile: false, swap: false, space: 'uv', palette: null, band: null, courses: null, runScale: 1, dirtColor: [ .16, .135, .11 ], ...o };
-		const mat = new THREE.MeshStandardNodeMaterial();
+		const mat = o.shine === undefined ? new THREE.MeshStandardNodeMaterial() : new THREE.MeshPhysicalNodeMaterial( { specularIntensity: o.shine } );
 		mat.name = name;
 
 		// 'world' keeps coursing continuous across building modules; 'uv' lets paintwork travel with moving parts.
@@ -548,9 +548,10 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 		lib.signface = finish( mat, surf( 'signface', uv() ), {} );
 
 	}
-	layered( 'magnetred', { base: 'paint', tint: [ .47, .022, .018 ], vary: .02, wear: .011, under: 'steel', spots: .30, runs: .25, dirt: .75, dust: .12, porous: 0, rough: [ .42, .02 ], normal: .9 } );
-	layered( 'magnetwhite', { base: 'paint', tint: [ .80, .78, .72 ], vary: .02, wear: .003, under: 'steel', runs: .2, dirt: .5, dust: .1, porous: 0, rough: [ .5, .02 ] } );
-	layered( 'polesteel', { base: 'steel', tint: [ 1.34, 1.34, 1.32 ], metal: 1, rust: .10, runs: 0, dirt: .7, dust: .05, porous: 0, rough: [ .52, .04 ], normal: .7 } );
+	// Little shine: in the hand it swings through the low sun, and at full strength the whole thing flashes white.
+	layered( 'magnetred', { base: 'paint', tint: [ .47, .022, .018 ], vary: .02, wear: .011, under: 'steel', spots: .30, runs: .25, dirt: .75, dust: .12, porous: 0, rough: [ .50, .24 ], shine: .2, normal: .9 } );
+	layered( 'magnetwhite', { base: 'paint', tint: [ .80, .78, .72 ], vary: .02, wear: .003, under: 'steel', runs: .2, dirt: .5, dust: .1, porous: 0, rough: [ .50, .24 ], shine: .2 } );
+	layered( 'polesteel', { base: 'steel', tint: [ .95, .95, .94 ], metal: 1, rust: .10, runs: 0, dirt: .7, dust: .05, porous: 0, rough: [ .50, .34 ], normal: .7 } );
 	layered( 'zinc', { base: 'steel', tint: [ 1.30, 1.27, 1.12 ], metal: 1, rust: .10, runs: 0, dirt: .8, dust: 0, porous: 0, rough: [ .46, .06 ], normal: .5 } );
 	layered( 'chrome', { base: 'steel', tint: [ 1.5, 1.5, 1.5 ], metal: 1, runs: 0, dirt: .45, dust: 0, porous: 0, rough: [ .22, .04 ], normal: .25 } );
 	layered( 'filings', { base: 'steel', tint: [ .50, .50, .52 ], metal: .9, vary: .3, runs: 0, dirt: .3, dust: 0, porous: 0, rough: [ .7, .1 ] } );

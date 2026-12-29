@@ -2,7 +2,7 @@
 import numpy as np
 from kit.implicit import Shape, Vox, ball, box, cone, ell, half, resample, sweep, vertex_normals
 from . import garment as G, shoe as S
-from .finish import FAR, Part, hem
+from .finish import facing, FAR, Part, hem
 from .garment import mesh_cut, rims, tris
 from .rig import Neighbours
 from .skeleton import SIDES, X, Y, Z, rot
@@ -97,7 +97,9 @@ def vest_parts(gm, noise):
     h = (p[:, 1] - gm.hem_y)
     grime = np.clip(.50 * smoothstep(.10, 0, h) + .35 * smoothstep(.05, 0, seam[:, 0]) + .22 * smoothstep(.0, .12, np.abs(p[:, 0]) - .10 * k), 0, 1)
     col = np.stack([np.ones(len(p)), grime, np.where(b, .75, .25), np.zeros(len(p))], 1)
-    N = {n: vertex_normals(v, F)[i] for n, v in X_.items()}
+    from .assemble import bends
+    B = bends(sk, g.poses)
+    N = {n: (facing(g.W[own], B[n], v, F) if n else vertex_normals(v, F))[i] for n, v in X_.items()}
     V = {n: v[i] for n, v in X_.items()}
     vest = Part('vest', V[''], f, g.W[own][i], uv, {n: v for n, v in V.items() if n}, seam, col, N[''], {n: v for n, v in N.items() if n})
     return [vest, zip_(gm, g, shapes)] + radio(sk, g, shapes[''])
