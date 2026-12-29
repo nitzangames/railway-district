@@ -1,4 +1,5 @@
 // The watchman on screen: the simulation (sim/watchmanLogic.js) says where they run, here they get a body, an outstretched hand, a torch to shake and eyes for the runner.
+import { hush } from '../character/faceLogic.js';
 import { coverPerson, createPerson, resetPerson, updatePerson } from '../character/person.js';
 import { A, NA } from '../character/channels.js';
 import { ease, RAD, clamp } from '../character/quat.js';
@@ -18,13 +19,14 @@ export function createChaser( { scene, M }, loaded, gd, runner ) {
 
 	const chaser = { person: createPerson( scene, loaded, M, { ground: ( x, z ) => groundAt( gd, x, z, gd.view.y[ WATCHMAN ] ) } ), runner, serial: - 1, opening: false, shake: 0, point: 0, grab: 0, stoop: 0, forced: false };
 	chaser.person.group.visible = false;
+	chaser.person.face.temper = 1;
 	return chaser;
 
 }
 
 const to = ( now, want, rate, dt ) => now + ( want - now ) * ( 1 - Math.exp( - dt * rate ) );
 
-export function clearChaser( chaser ) { chaser.serial = - 1; chaser.shake = chaser.point = chaser.grab = chaser.stoop = 0; chaser.person.group.visible = chaser.forced; }
+export function clearChaser( chaser ) { hush( chaser.person.face ); chaser.serial = - 1; chaser.shake = chaser.point = chaser.grab = chaser.stoop = 0; chaser.person.group.visible = chaser.forced; }
 
 /** Visible, for building pipelines ahead of time. */
 export function showChaser( chaser, on ) { chaser.forced = on; chaser.person.group.visible = on; }

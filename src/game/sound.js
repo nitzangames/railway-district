@@ -1,5 +1,6 @@
 // Board: everything one hears of a run. Like the rest of the Board it reads GameData and the people on screen, and never writes to them.
 // The sounds themselves are calculated by tools/gen/sound.py, speaker.js plays them. Here is only: what, when, how loud, from where.
+import { CRIES } from './cries.js';
 import { EVENT, ACT, MODE, STATE } from '../sim/gameData.js';
 import { KIND_D, KIND_W, MAX, POWER, POWERS, RUNNER, STRETCH, STRETCHES, THINGS, WATCHMAN } from '../sim/balance.js';
 import { ceilingAt } from '../sim/courseLogic.js';
@@ -175,8 +176,8 @@ function tell( sound, gd ) {
 		const i = sound.heard & MAX.events - 1, value = gd.eventValue[ i ];
 		switch ( gd.eventKind[ i ] ) {
 
-			case EVENT.START: at( sound, 'oi', 1, hx, hy + 1, hz, 1, .06 ); at( sound, 'whistle', 1, hx, hy + 1, hz, 1, .82 ); break;
-			case EVENT.STUMBLE: at( sound, 'hey', 1, hx, hy + 1, hz, vary( .03 ), .38 ); at( sound, 'whistle_short', .9, hx, hy + 1, hz, vary( .02 ), 1.05 ); break;
+			case EVENT.START: { const c = CRIES[ EVENT.START ]; at( sound, c.cry, 1, hx, hy + 1, hz, 1, c.at ); at( sound, c.blow, 1, hx, hy + 1, hz, 1, c.then ); break; }
+			case EVENT.STUMBLE: { const c = CRIES[ EVENT.STUMBLE ]; at( sound, c.cry, 1, hx, hy + 1, hz, vary( .03 ), c.at ); at( sound, c.blow, .9, hx, hy + 1, hz, vary( .02 ), c.then ); break; }
 			case EVENT.CAUGHT: at( sound, 'grab', 1 ); break;
 			case EVENT.AWAY: at( sound, 'away', 1 ); break;
 			case EVENT.JUMP: if ( gd.power[ POWER.SPRING ] > 0 ) at( sound, 'coil', 1, undefined, 0, 0, vary( .04 ) ); break;

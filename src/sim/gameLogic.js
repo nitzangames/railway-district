@@ -5,7 +5,7 @@ import {
 } from './balance.js';
 import { ACT, COIN, CUE, EVENT, FLAG, KEY, MODE, STATE } from './gameData.js';
 import { blendBody, crashBody, hold, isFree, jump, placeBody, rememberBody, slide, stumble, tickBody, vault } from './bodyLogic.js';
-import { groundAt, layCourse, listThings, moveThings, startCourse, topOf } from './courseLogic.js';
+import { groundAt, haltTraffic, layCourse, listThings, moveThings, startCourse, topOf } from './courseLogic.js';
 import { startRoute } from './routeLogic.js';
 import { appear, arrive, chase, cue, seize, startWatchman, tickWatchman } from './watchmanLogic.js';
 import { emit } from './events.js';
@@ -99,6 +99,7 @@ function tick( gd, h ) {
 	if ( B.act[ ME ] !== ACT.VAULT ) gd.vaulting = - 1;
 
 	const s = - B.z[ ME ];
+	if ( gd.caught ) haltTraffic( gd, B.x[ ME ], B.z[ ME ] );
 	moveThings( gd, s, h );
 	if ( B.act[ ME ] < ACT.FALL ) touch( gd );
 	if ( gd.thingsStale ) listThings( gd );
@@ -251,7 +252,7 @@ function clear( gd, points, event ) {
 export function trip( gd ) {
 
 	gd.streak = 0; gd.flow = 1;
-	if ( gd.shaky > 0 && gd.shaky < GAME.unsteady - .6 ) { gd.caught = true; hold( gd.body, ME ); seize( gd ); emit( gd, EVENT.CAUGHT ); endRun( gd ); return; }
+	if ( gd.shaky > 0 && gd.shaky < GAME.unsteady - .6 ) { gd.caught = true; gd.behind = GAME.lookBack; hold( gd.body, ME ); seize( gd ); emit( gd, EVENT.CAUGHT ); endRun( gd ); return; }
 	gd.shaky = GAME.unsteady;
 	stumble( gd.body, ME, L );
 	chase( gd );

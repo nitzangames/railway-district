@@ -3,11 +3,11 @@
 import { buildSegment, buildSkyline } from './segments.js';
 import { LODS } from './layout.js';
 import { addBlock, moveBlock, showBlock } from './world.js';
-import { STRETCH, STRETCHES } from '../sim/balance.js';
+import { BEFORE, STRETCH, STRETCHES } from '../sim/balance.js';
 import { stretchAt } from '../sim/routeLogic.js';
 
 export const SLOTS = 6;
-const BEHIND = 1;
+const BEHIND = 1, FIRST = - BEFORE.length;
 /** Beyond this, every asset of a stretch is at its last detail level or gone (see LODS). */
 const FAR = 72;
 /** Numbers on the card lose precision far from zero, so the drawn world jumps back by this much now and then. A whole number of stretches, and of
@@ -43,14 +43,22 @@ function putDown( line, gd, n, first ) {
 
 }
 
-/** z: where the runner is along the line (falling). True when the drawn world has jumped and history on screen is worthless. */
+/** The camera has turned round: put down stretch n, behind those that are there. The joint with the next one is made anew. */
+function putBehind( line, gd, n ) {
+
+	putDown( line, gd, n, n <= FIRST );
+	line.gi.data.place( n + 1, STRETCHES[ stretchAt( gd, n + 1 ) ], STRETCHES[ stretchAt( gd, n ) ], line.renderer );
+
+}
+
+/** z: where the runner is along the line (falling); a little back for somebody who looks back. True when the drawn world has jumped and history on screen is worthless. */
 export function updateLine( line, gd, z, cameraZ ) {
 
-	const n = Math.max( 0, Math.floor( - z / STRETCH ) - BEHIND );
+	const n = Math.max( FIRST, Math.floor( - z / STRETCH ) - BEHIND );
 	let jumped = false;
 	if ( n !== line.from ) {
 
-		const old = line.from, fresh = n - old >= SLOTS || n < old;
+		const old = line.from, fresh = Math.abs( n - old ) >= SLOTS;
 		if ( - z + line.shift * - 1 >= REBASE + STRETCH * 2 ) {
 
 			line.shift = Math.floor( ( - z - STRETCH ) / REBASE ) * REBASE;
@@ -60,8 +68,14 @@ export function updateLine( line, gd, z, cameraZ ) {
 
 		}
 		if ( fresh ) for ( let k = 0; k < line.blocks.length; k ++ ) showBlock( line.world, line.blocks[ k ], false );
-		else for ( let i = old; i < n; i ++ ) showBlock( line.world, line.blocks[ stretchAt( gd, i ) ], false );
-		for ( let i = fresh ? n : old + SLOTS; i < n + SLOTS; i ++ ) putDown( line, gd, i, i === 0 || ( fresh && i === n ) );
+		else {
+
+			for ( let i = old; i < n; i ++ ) showBlock( line.world, line.blocks[ stretchAt( gd, i ) ], false );
+			for ( let i = n + SLOTS; i < old + SLOTS; i ++ ) showBlock( line.world, line.blocks[ stretchAt( gd, i ) ], false );
+			for ( let i = old - 1; i >= n; i -- ) putBehind( line, gd, i );
+
+		}
+		for ( let i = fresh ? n : old + SLOTS; i < n + SLOTS; i ++ ) putDown( line, gd, i, i === FIRST || ( fresh && i === n ) );
 		line.from = n;
 
 	}

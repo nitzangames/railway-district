@@ -115,7 +115,8 @@ def bind(sk, P, F, blend=.045, only=None, step=None):
     e = neighbours(len(P), F)
     step = step or np.median(np.linalg.norm(P[e[:, 0]] - P[e[:, 1]], axis=1))
     nb = Neighbours(len(P), e)
-    W = nb.smooth(W, max(int((blend / step) ** 2 * .8), 1), .7)
+    on = W.any(0)                                                            # bones that are nowhere near stay out of it
+    W[:, on] = nb.smooth(W[:, on], max(int((blend / step) ** 2 * .8), 1), .7)
     # Hands bend sharper than limbs.
     for s, _ in SIDES:
         for b in ('upperarm', 'forearm', 'thigh'):

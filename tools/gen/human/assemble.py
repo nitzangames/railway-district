@@ -1,5 +1,5 @@
 """All parts of a dressed person, their shading data, and the file the game loads."""
-import json, os, pickle, struct, subprocess, sys, time
+import hashlib, json, os, pickle, struct, subprocess, sys, time
 import numpy as np
 from kit import noise as KN                                                  # noqa: F401
 from kit.export import ROOT, bake_ao
@@ -9,7 +9,8 @@ from .body import dress_form
 from .finish import FAR, Part, garment_parts, hem, join, seams, unwrap
 from .garment import STAND, ELBOWS, rims, tris
 from .hand import hand
-from .head import EYE, EYE_R, Face, Lips, eyeball, head, lids
+from .express import RED, ROWS, Express, bite, brow_line, lining, slit, strip
+from .head import EYE, EYE_R, Face, Lips, across, eyeball, head, lids
 from .rig import _seg, Neighbours, between, bind, lbs, pose, top4, unpose
 from .skeleton import SIDES, Skeleton, X, Y, Z, rot
 
@@ -17,8 +18,8 @@ OUT = os.path.join(ROOT, 'public', 'gen', 'human')
 smoothstep = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((np.asarray(x, float) - a) / (b - a), 0, 1))
 
 
-def decimate(V, F, ratio):
-    """Fewer triangles where the surface is flat."""
+def decimate(V, F, ratio, keep=None):
+    """Fewer triangles where the surface is flat. keep: 0 to 1 per point, where they are to stay."""
     import bpy
     F = tris(F)
     me = bpy.data.meshes.new('d')
@@ -27,6 +28,13 @@ def decimate(V, F, ratio):
     bpy.context.scene.collection.objects.link(ob)
     m = ob.modifiers.new('d', 'DECIMATE')
     m.ratio = ratio
+    if keep is not None:
+        g = ob.vertex_groups.new(name='k')
+        for w in range(1, 11):
+            i = np.nonzero(np.round(keep * 10) == w)[0]
+            if len(i):
+                g.add(i.tolist(), w / 10, 'REPLACE')
+        m.vertex_group, m.invert_vertex_group, m.vertex_group_factor = 'k', True, 6
     q = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
     q.calc_loop_triangles()
     v, f = np.empty(len(q.vertices) * 3, np.float32), np.empty(len(q.loop_triangles) * 3, np.int32)
@@ -116,25 +124,43 @@ def cut_off(V, F, keep):
     return V[u], f.reshape(F.shape)
 
 
+def bare_head(f, neck):
+    """The surface of the head. Kept for the next time: it takes half a minute, and most changes to a face are made after it."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    h = hashlib.sha1(json.dumps([sorted(f.__dict__.items()), neck]).encode())
+    for q in ('head.py', 'skeleton.py', os.path.join('..', 'kit', 'implicit.py')):
+        with open(os.path.join(here, q), 'rb') as s:
+            h.update(s.read().replace(b'\r\n', b'\n'))
+    path = os.path.join(ROOT, '.cache', 'human', f'head_{h.hexdigest()[:12]}.npz')
+    if os.path.exists(path):
+        z = np.load(path)
+        return z['V'], z['Q']
+    V, Q, _ = head(f, neck=neck).mesh()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    np.savez_compressed(path, V=V, Q=Q)
+    return V, Q
+
+
 # -- skin -----------------------------------------------------------------------------------------------------------------
 def face_parts(sk, p):
     k = sk.k
     f = Face(p['face_width'], p['jaw'], p['nose'], p['nose_width'], p['lips'], p['brow'], p['cheek'], p['chin'], p['eyes'], p['gaunt'], p['lines'])
-    v = head(f, neck=p['neck'])
-    V, Q, _ = v.mesh()
+    V, Q = bare_head(f, p['neck'])
     # Nothing shows under the hat or below the collar.
     hat = V[:, 1] - hat_line(V)
     keep = (hat < (.075 if p['uniform'] else .012)) & (V[:, 1] > -.225) & ((V[:, 1] > -.16) | (np.hypot(V[:, 0], V[:, 2] - .02) < .105))
     V, F = cut_off(V, Q, keep)
     V, F = G.biggest(V, tris(F))
-    V, F = decimate(V, F, .34)
+    V, F = decimate(V, F, .34, busy(V))
+    ex = Express(f)
+    V, F, of, upper, lower = slit(V, F, ex.lips)                             # of: which lip a point belongs to
+    ex.corner = np.abs(V[upper[[0, -1]], 0]).min()
     N = vertex_normals(V, F)
     x, y, z = np.abs(V[:, 0]), V[:, 1], V[:, 2]
     blob = lambda c, r: np.exp(-(((x - c[0]) / r[0]) ** 2 + ((y - c[1]) / r[1]) ** 2 + ((z - c[2]) / r[2]) ** 2))
     red = .30 + .45 * blob((.040, -.032, -.075), (.022, .016, .03)) + .55 * blob((0, -.040, -.112), (.016, .014, .016)) + .55 * blob((.080, 0, .015), (.012, .05, .03)) + .25 * blob((.031, -.012, -.085), (.016, .007, .02)) - .10 * blob((0, .05, -.09), (.05, .025, .05))
     lip = Lips(f).mask(x, y) * (z < -.07)
-    brow_y = np.interp(x, [.010, .020, .034, .046, .054], [.0145, .0172, .0200, .0165, .0105])
-    brow = smoothstep(.0044, .0010, np.abs(y - brow_y) * np.interp(x, [.010, .03, .054], [.9, 1.0, 2.2])) * smoothstep(.0085, .013, x) * smoothstep(.055, .049, x) * (z < -.03)
+    brow = smoothstep(.0044, .0010, np.abs(y - brow_line(x)) * np.interp(x, [.010, .03, .054], [.9, 1.0, 2.2])) * smoothstep(.0085, .013, x) * smoothstep(.055, .049, x) * (z < -.03)
     jaw = smoothstep(-.046, -.066, y + .28 * np.maximum(z + .02, 0)) * smoothstep(-.150, -.125, y) * smoothstep(.030, .0, z) * (1 - lip)
     low, high = (-.040, .030) if p['uniform'] else (-.015, .010)              # clipped short at the neck, longer further up
     side = smoothstep(low, high, y + np.where(z > .03, .050, 0)) * smoothstep(-.036, -.022, z) * smoothstep(-.052, -.036, y + .1 * (z - .05))
@@ -153,8 +179,12 @@ def face_parts(sk, p):
     W[:, h] = 0
     W = W * (1 - held) + np.eye(len(sk.bones))[h] * held
     assert W[lip > .3, h].min() > .99, 'the mouth has to turn with the skull, or it is dragged across the face'
-    s, F2, uv = around(V, F, (0, 0, .005), .085, front=True)
-    out = [Part('skin', P[s], F2, W[s], uv, col=col[s], N=N[s])]
+    moves = ex.skin(V, N, of)
+    V2, F2, col2, W2, moves2, inside = mouth(sk, V, F, N, of, upper, lower, col, W, moves, ex, e, k)
+    N2 = vertex_normals(V2, F2)
+    s, F3, uv = around(V2, F2, (0, 0, .005), .085, front=True)
+    bent = {n: V2 + d for n, d in moves2.items()}
+    out = [Part('face', V2[s] * k + e, F3, W2[s], uv, {n: q[s] * k + e for n, q in bent.items()}, col=col2[s], N=N2[s], morphN={n: vertex_normals(q, F2)[s] for n, q in bent.items()}), inside]
     # Eyes.
     ev, eq, ang = eyeball()
     ef = tris(eq)[:, ::-1]
@@ -165,11 +195,79 @@ def face_parts(sk, p):
         c = EYE * (m, 1, 1)
         n = len(ev)
         col = np.stack([np.ones(n), np.zeros(n), np.zeros(n), ang / np.pi], 1)
-        out.append(Part('eye', (ev + c) * k + e, ef, rigid(sk, n, ('head', 1)), ev[:, :2] / EYE_R, col=col))
-    out += brows_and_lashes(sk, V, N, e, k, p['seed'], f)
+        out.append(Part('eye', (ev + c) * k + e, ef, rigid(sk, n, ('eye_' + s, 1)), ev[:, :2] / EYE_R, col=col))
+    out += brows_and_lashes(sk, V, N, e, k, p['seed'], f, ex, moves)
     if beard > .5:
-        out += work.moustache(sk, V, N, e, k, p['seed'])
+        out += work.moustache(sk, V, N, e, k, p['seed'], moves)
     return out
+
+
+def busy(V):
+    """Where a face moves, and needs the points for it: 1 round the eyes and the mouth."""
+    a, c = across(V[:, 0], V[:, 1])
+    eye = smoothstep(.021, .013, np.hypot(a, c * 1.15)) * (V[:, 2] < -.045)
+    lips = smoothstep(1.5, .9, np.hypot(V[:, 0] / .031, (V[:, 1] + .073) / .015)) * (V[:, 2] < -.06)
+    brow = .6 * smoothstep(.016, .006, np.abs(V[:, 1] - .017)) * (np.abs(V[:, 0]) < .055) * (V[:, 2] < -.05)
+    return np.maximum.reduce([eye, lips, brow])
+
+
+def carried(P, i, moves):
+    """Hairs that go with the point of the skin they grow from. i: that point for each hair."""
+    m = len(P) // len(i)
+    return {n: P + np.repeat(d[i], m, 0) for n, d in moves.items()}
+
+
+def mouth(sk, V, F, N, side, upper, lower, col, W, moves, ex, e, k):
+    """Lips rolled inwards from the opening, and what is behind them. Returns the skin with its new points, and the inside as a Part."""
+    ring, rs, rows = lining(V, F, upper, lower, ex)
+    n = len(ring)
+    # Which way round: a neighbour's edge runs against ours.
+    fwd = {(int(a), int(b)) for a, b in np.concatenate([F[:, [0, 1]], F[:, [1, 2]], F[:, [2, 0]]])}
+    turned = (int(ring[1]), int(ring[2])) in fwd
+    band = lambda ia, ib: (lambda q: q[:, ::-1] if turned else q)(np.r_[ia, ib][strip(n, 0, n)])
+    share, lips = ex.jaw_share(V, side)[ring], ex.pull(V, N, side)
+
+    def moved(r, follow):
+        S = {q: lips[q][ring] * follow if q in lips else np.zeros((n, 3)) for q in moves}
+        S['open'] = S['open'] + ex.jaw(rows[r], share)
+        return S
+    V2, F2, more, at = [V], [F], [], ring
+    for r in range(1, RED + 1):
+        here = len(V) + (r - 1) * n + np.arange(n)
+        V2.append(rows[r])
+        F2.append(band(at, here))
+        more.append(moved(r, ROWS[r - 1][3]))
+        at = here
+    red = np.tile([1., .3, 0, 1.], (n * RED, 1))
+    head_ = rigid(sk, n * RED, ('head', 1))
+    skin = np.concatenate(V2), np.concatenate(F2), np.r_[col, red], np.r_[W, head_], {q: np.concatenate([moves[q]] + [m[q] for m in more]) for q in moves}
+    # The inside. Colour: how much light gets there, -, 0 flesh to 1 teeth, how wet.
+    P, G, C, S = [], [], [], []
+    m = len(rows) - RED
+    for j, r in enumerate(range(RED, len(rows))):
+        P.append(rows[r])
+        C.append(np.tile([(.62, .40, .30, .12)[j], 0, 0, 1.], (n, 1)))
+        S.append(moved(r, ROWS[r - 1][3]))
+        if j:
+            G.append(band((j - 1) * n + np.arange(n), j * n + np.arange(n)))
+    P.append(rows[-1].mean(0)[None] + (0, 0, .004))
+    C.append(np.array([[.05, 0, 0, 1.]]))
+    S.append({q: d.mean(0)[None] for q, d in S[-1].items()})
+    i = np.arange(n)
+    cap = np.stack([(m - 1) * n + i, (m - 1) * n + (i + 1) % n, np.full(n, m * n)], 1)
+    G.append(cap[:, ::-1] if turned else cap)
+    off = m * n + 1
+    front = V[upper[len(upper) // 2], 2]
+    for Q, H, kind, jaw in bite(ex.lips, front):
+        P.append(Q)
+        G.append(H + off)
+        off += len(Q)
+        deep = np.clip((Q[:, 2] - front - .004) / .040, 0, 1)
+        C.append(np.stack([.80 - .68 * deep ** .6, np.zeros(len(Q)), np.full(len(Q), kind), np.ones(len(Q))], 1))
+        S.append({q: ex.jaw(Q, np.full(len(Q), jaw)) if q == 'open' else np.zeros_like(Q) for q in moves})
+    P, G = np.concatenate(P), np.concatenate(G)
+    bent = {q: (P + np.concatenate([d[q] for d in S])) * k + e for q in moves}
+    return *skin, Part('mouth', P * k + e, G, rigid(sk, len(P), ('head', 1)), np.stack([np.arctan2(P[:, 0], -P[:, 2]) * .06, P[:, 1]], 1), bent, col=np.concatenate(C))
 
 
 def strands(P0, D, N, ln, w, curl):
@@ -187,14 +285,14 @@ def strands(P0, D, N, ln, w, curl):
     return V, F, np.repeat(N, m * 2, 0), np.tile(np.repeat(t, 2), n)
 
 
-def brows_and_lashes(sk, V, N, e, k, seed, f):
+def brows_and_lashes(sk, V, N, e, k, seed, f, shapes, moves):
     r = np.random.default_rng(seed + 40)
     out = []
     near = lambda q: np.argmin(((V[None] - q[:, None]) ** 2).sum(2), 1)
     for s, m in SIDES:
         n = 820
         x = .0105 + .0435 * r.random(n) ** .9
-        y = np.interp(x, [.010, .020, .034, .046, .054], [.0145, .0172, .0200, .0165, .0105]) + r.normal(0, 1, n) * np.interp(x, [.010, .03, .054], [.0019, .0016, .0006])
+        y = brow_line(x) + r.normal(0, 1, n) * np.interp(x, [.010, .03, .054], [.0019, .0016, .0006])
         front = np.interp(x, [.01, .03, .054], [-.094, -.093, -.070])
         i = near(np.stack([x * m, y, front], 1))
         nn = N[i]
@@ -213,9 +311,13 @@ def brows_and_lashes(sk, V, N, e, k, seed, f):
         d = np.stack([m * t * .45, .12 + .05 * r.random(n2), np.full(n2, -1.)], 1)
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         B = strands(root, d, np.tile([0, 1., 0], (n2, 1)), .0062 + .0018 * r.random(n2), np.full(n2, .00026), np.full(n2, .55))
-        for V_, F_, N_, t_ in (A, B):
+        # Brows go with the skin, lashes turn with the lid.
+        lid = {q: B[0] for q in moves}
+        for q, share in (('half', .5), ('shut', 1.)):
+            lid[q] = B[0] + shapes.lashes(B[0], np.repeat(root, len(B[0]) // n2, 0), share)
+        for (V_, F_, N_, t_), to in ((A, carried(A[0], i, moves)), (B, lid)):
             c = np.stack([np.ones(len(V_)), np.zeros(len(V_)), np.full(len(V_), .5), t_], 1)
-            out.append(Part('hair', V_ * k + e, F_, rigid(sk, len(V_), ('head', 1)), V_[:, :2], col=c, N=N_))
+            out.append(Part('hair', V_ * k + e, F_, rigid(sk, len(V_), ('head', 1)), V_[:, :2], {q: v * k + e for q, v in to.items()}, col=c, N=N_, morphN={q: N_ for q in to}))
     return out
 
 
@@ -819,6 +921,8 @@ def person(p, folder, only=None):
     sk.loose('hood', 'chest', np.array([0, 1.468, .085]) * k + (0, dy, 0))
     for s, m in SIDES:
         sk.loose('cord_' + s, 'chest', np.array([m * .034, 1.44, -.095]) * k + (0, dy, 0))
+    for s, m in SIDES:
+        sk.loose('eye_' + s, 'head', EYE * (m, 1, 1) * k + (0, sk.top[1] - .111 * k, 0))
     fit, *_ = dress_form(sk, muscle=p['muscle'], fat=p['fat'], neck=p['neck'])
     t = time.time()
     log = lambda n: print(f'  {n} {time.time() - t:.0f}s', flush=True)
@@ -827,21 +931,25 @@ def person(p, folder, only=None):
     if only:
         return make[only]()
     # The pieces do not depend on each other, so each gets a Blender of its own.
-    jobs = {}
+    jobs, again = {}, [n for n in os.environ.get('PIECES', '').split(',') if n]    # .\person name --only=face
     for n in make:
         out = os.path.join(folder, f'piece_{n}.pkl')
+        if again and n not in again and os.path.exists(out) and os.path.getsize(out):   # an interrupted build leaves an empty one
+            jobs[n] = out, None
+            continue
         if os.path.exists(out):
             os.remove(out)
         jobs[n] = out, subprocess.Popen([bpy.app.binary_path, '-b', '--factory-startup', '--python-exit-code', '1', '--python', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'figure.py'), '--', 'piece', n, folder, out] + [f'{a}={b}' for a, b in p.items()],
                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
     parts = []
     for n, (out, job) in jobs.items():
-        said = job.communicate()[0]
-        if job.returncode or not os.path.exists(out):
+        said = job.communicate()[0] if job else ''
+        if job and job.returncode or not os.path.exists(out):
             raise SystemExit(f'{n} failed:\n{said[-3000:]}')
         with open(out, 'rb') as f:
             parts += pickle.load(f)
-        os.remove(out)
+        if not again:
+            os.remove(out)
         log(n)
     by = {}
     for q in parts:
@@ -853,6 +961,7 @@ def occlude(sk, parts, samples=40):
     """Bake how much each point sees, in a relaxed pose."""
     M = pose(sk, between({}, {**STAND, 'upperarm_r': (Z, 14), 'upperarm_l': (Z, -14), 'forearm_r': (X, 22), 'forearm_l': (X, 22)}, 1))
     groups = {}
+    parts = {m: q for m, q in parts.items() if m != 'mouth'}                 # brings its own: it is dark while shut
     for m, q in parts.items():
         B = np.einsum('vb,bij->vij', q.W, M)
         groups[m] = dict(pos=lbs(q.W, M, q.P).astype(np.float32), nrm=np.einsum('vij,vj->vi', B[:, :3, :3], q.N).astype(np.float32), tri=q.F.astype(np.int64), col=q.col)
@@ -860,7 +969,7 @@ def occlude(sk, parts, samples=40):
     nb = {m: Neighbours(len(q.P), neighbours(len(q.P), q.F)) for m, q in parts.items()}
     for m, q in parts.items():
         a = nb[m].smooth(q.col[:, :1].astype(float), 4 if m in ('fleece', 'jersey', 'rib') else 1)[:, 0]
-        least = {'jersey': .38, 'tee': .30, 'fleece': .20, 'rib': .22, 'skin': .10}.get(m, .12)  # cloth lets light through, and moves
+        least = {'jersey': .38, 'tee': .30, 'fleece': .20, 'rib': .22, 'skin': .10, 'face': .10}.get(m, .12)  # cloth lets light through, and moves
         q.col[:, 0] = least + (1 - least) * a
 
 
@@ -903,14 +1012,16 @@ def write(path, sk, parts, extra):
         prim = dict(attributes=at, indices=acc(q.F.astype('<u4').ravel(), 5125, 'SCALAR', 34963), material=len(mats))
         mats.append(dict(name=m))
         mesh = dict(name=m, primitives=[prim])
-        if q.morphs:
+        moved = [k for k in q.morphs if np.abs(q.morphs[k] - q.P).max() > 1e-7]  # teeth know nothing of brows
+        if moved:
             n0 = q.N / np.maximum(np.linalg.norm(q.N, axis=1, keepdims=True), 1e-9)
             tg = []
-            for k in q.morphs:
+            turns = any(np.abs(v - q.N).max() > 1e-6 for v in q.morphN.values())  # hair only moves along, without turning
+            for k in moved:
                 n1 = q.morphN[k] / np.maximum(np.linalg.norm(q.morphN[k], axis=1, keepdims=True), 1e-9)
-                tg.append(dict(POSITION=acc((q.morphs[k] - q.P).astype('<f4'), 5126, 'VEC3', mm=True), NORMAL=acc((n1 - n0).astype('<f4'), 5126, 'VEC3')))
+                tg.append(dict(POSITION=acc((q.morphs[k] - q.P).astype('<f4'), 5126, 'VEC3', mm=True), **(dict(NORMAL=acc((n1 - n0).astype('<f4'), 5126, 'VEC3')) if turns else {})))
             prim['targets'] = tg
-            mesh['extras'] = dict(targetNames=list(q.morphs))
+            mesh['extras'] = dict(targetNames=moved)
         meshes.append(mesh)
         nodes.append(dict(mesh=len(meshes) - 1, name=m))
     N, R = sk.neutral()

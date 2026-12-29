@@ -13,6 +13,9 @@ import { clearChaser, coverChaser, createChaser, showChaser, updateChaser } from
 import { clearDust, createDust, DUST_ASSETS, showDust, updateDust } from './dust.js';
 import { createGameCamera, resetCamera, updateCamera } from './camera.js';
 import { createHud } from './hud.js';
+import { CRIES } from './cries.js';
+import { feel, speak } from '../character/faceLogic.js';
+import { MOOD, SAY } from '../character/moods.js';
 
 export const BOARD_ASSETS = [ ...new Set( [ ...SEGMENT_ASSETS, ...THING_ASSETS, ...GEAR_ASSETS, ...DUST_ASSETS, 'coin' ] ) ];
 const SILENT = { show() {}, numbers() {}, say() {}, powers() {}, board() {}, sound() {}, onSound() {} };
@@ -53,7 +56,7 @@ export function showAll( board, on ) { showAllGear( board.gear, on ); showChaser
 /** Say what has happened since the last picture. */
 export function tellBoard( board, gd ) {
 
-	const { hud } = board;
+	const { hud } = board, face = board.person.face;
 	for ( ; board.heard < gd.eventHead; board.heard ++ ) {
 
 		const i = board.heard & MAX.events - 1, e = gd.eventKind[ i ], a = gd.eventValue[ i ];
@@ -63,6 +66,14 @@ export function tellBoard( board, gd ) {
 		if ( e === EVENT.START ) hud.say( 'Oi! Stop right there!', 'shout' );
 		if ( e === EVENT.STUMBLE ) hud.say( 'The watchman is right behind you', 'danger' );
 		if ( e === EVENT.AWAY ) hud.say( 'You shook them off' );
+		// The same things on their faces.
+		const c = CRIES[ e ];
+		if ( c ) speak( board.chaser.person.face, SAY[ c.cry ], c.at, SAY[ c.blow ], c.then );
+		if ( e === EVENT.POWER ) feel( face, MOOD.JOY, 1, 1.5 );
+		if ( e === EVENT.FLOW ) feel( face, MOOD.JOY, .55, 1.0 );
+		if ( e === EVENT.AWAY ) feel( face, MOOD.JOY, .8, 1.6 );
+		if ( e === EVENT.START ) feel( face, MOOD.ALARM, 1, 1.5 );
+		if ( e === EVENT.NEAR ) feel( face, MOOD.ALARM, .7, .5 );
 
 	}
 	hud.numbers( score( gd ), gd.coins, worth( gd ) );
@@ -74,7 +85,7 @@ export function tellBoard( board, gd ) {
 export function updateBoard( board, gd, dt, time ) {
 
 	const { engine, line, things, coins, person, gear, chaser, dust, cam } = board, { pipe, camera, sun } = engine, view = gd.view, z = view.z[ RUNNER ], was = line.shift;
-	if ( updateLine( line, gd, board.back ? Math.min( 0, z + board.back ) : z, z + was ) ) pipe.shift( line.shift - was );
+	if ( updateLine( line, gd, z + ( board.back || cam.back ), z + was ) ) pipe.shift( line.shift - was );
 	const { shift } = line;
 	updateThings( things, gd, - z, shift, view.ahead[ RUNNER ], time );
 	updatePerson( person, dt, view, RUNNER );

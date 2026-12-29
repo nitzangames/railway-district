@@ -78,19 +78,25 @@ The striped pole is 2 m high, in half-metre bands.
 ## The person
 
 `/character.html` shows the runner at any speed and in every action, from eight sides, in slow motion or frame by frame, with bones and planted
-feet drawn over the picture if wanted.
+feet drawn over the picture if wanted. Under *Face* are expressions to hold, a blink and the watchman's shouts.
 
 | Step | Command |
 |---|---|
 | Rebuild the runner (about a minute; the first time, or after changing measurements, the clothes are draped again, about 4 minutes more) | `.\person` |
 | Someone else, with the settings kept in `tools/gen/human/people.json` | `.\person courier` |
 | Someone new; the movement studio offers everyone who has been built | `.\person tall stature=1.88 muscle=1.1 seed=9` |
+| Only one piece again, after changing its generator (`small`, `hands`, `face`, `joggers`, `hoodie`; the face takes about 25 s) | `.\person runner --only=face` |
 | All settings | `.\person --list` |
 
 How it works: `tools/gen/human` builds a skeleton from measurements, a body as one smooth surface around it, sewing patterns that are cut to that
 body and draped by a cloth simulation, then seams, hems, stitching, shoes, hands and a face. `src/sim/bodyLogic.js` is a runner as the game knows
 them: position, speed, action. `src/character/motionLogic.js` turns that into a pose for every frame: a gait calculated from speed and leg length,
 feet fixed to the ground by inverse kinematics, joint limits, balance, key poses for the actions, and springs for hood and cords.
+
+The face has eight shapes, made in `tools/gen/human/express.py`: lids half shut and shut (they turn about the eyeball), mouth open, wide, smiling and
+rounded, brows up and knit. The mouth is cut open along the line of the lips and has teeth, gums and a tongue behind it. `src/character/moods.js` says
+what a mood is made of and how a shout moves the mouth, `faceLogic.js` picks moods by what the body does, breathes, looks around and blinks, and
+`src/game/cries.js` is the timetable that sound and mouth share. `node tools/check-face.mjs [runner watchman courier]` tests all of it without pictures.
 
 `node tools/check-motion.mjs [--name=courier]` tests all movement by the numbers: sliding or floating feet, joint limits, jumps between poses,
 the vaulting hand. `node tools/film.mjs --speed=5.6 --do="1:jump()" --from=1 --to=1.8 --n=8 side` saves a strip of frames.
@@ -154,6 +160,7 @@ whether every one can be got through.
 | `tools/check-game.mjs`, `tools/check-camera.mjs`, `tools/check-play.mjs`, `tools/profile.mjs` | Rules test without pictures, the camera followed through whole runs (jolts, trains and bridges in its way, runner in view), a run through the game page as a person would play it, frame times during play (`--live` for what really arrives on screen) |
 | `tools/check-jumps.mjs` | Whether legs, feet and hips move smoothly through every kind of jump and landing, at 60, 144 and 200 pictures a second (`--name=watchman`, `--only=5 --trace`) |
 | `tools/check-sound.mjs` | Plays whole runs through the real mixer faster than life, writes them to `shots/sound_*.wav` and measures them: loudness, clipping, clicks in loops, whether every event and step is heard |
+| `tools/check-face.mjs` | Whether lids cover the eye, the mouth closes, nothing tears in any expression, people blink often enough and shouts fit the sounds |
 | `tools/check-steps.mjs`, `tools/tune-steps.mjs` | Whether every step is smooth, also in slow motion; looks for better knee and hip timing in `src/character/gait.js` |
 | `tools/check-motion.mjs`, `tools/check-studio.mjs`, `tools/film.mjs` | Movement tests, interaction check for the studio and the run along the platform, film strips |
 | `tools/zfight.mjs` | Finds surfaces that overlap closely enough to flicker |
@@ -165,6 +172,7 @@ whether every one can be got through.
 | `tools/check-submit.mjs` | Whether `src/render/submit.js` forgets to send anything: three.js evaluates every draw again in full and must find nothing new |
 | `tools/passes.mjs` | What each render pass costs the graphics card in play |
 | `tools/web/pack.mjs`, `build.mjs`, `serve.mjs`, `check.mjs`, `check-live.mjs` | The published version: packs the generated files (655 MB to 160 MB), builds `dist/web`, serves it, compares it with the original, plays it on a site as a visitor |
+| `tools/check-caught.mjs` | Gets the runner caught in hundreds of places and follows the camera round to the front of them: jolts, things in its way, faces in view, traffic that would drive through them (`--first`, `--runs` to split it) |
 | `tools/check-watchman.mjs`, `tools/check-start.mjs`, `tools/check-joins.mjs` | The watchman through whole runs; late frames in the first seconds (`--cold`: like a first visit); buildings of neighbouring stretches that stand inside each other |
 | `tools/web/check-board.mjs` | The leaderboard on a local copy of the site with a stand-in database. On the live site only with `--look`, which sends nothing |
 | `tools/trailer/` | The trailer. `shots.js` is the shot list, `film.mjs` draws it frame by frame (`--look`: contact sheet only), `sound.py` calculates music and effects, `join.mjs` puts them together, `check.mjs` plays the result. Finished films are in `trailer/` |

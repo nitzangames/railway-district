@@ -1,5 +1,6 @@
 // Builds a person: .\\person [name] [setting=value ...] [--force]. Without arguments, the runner. .\\person --list shows the settings.
 // People with settings of their own are kept in tools/gen/human/people.json; settings given here come on top.
+// --only=face builds that piece again (small, hands, face, joggers, hoodie) and takes the others from the last time that was asked for.
 // Clothes are draped once per set of measurements and kept in .cache/human; faces, hands and materials can then be changed without draping again.
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -7,14 +8,14 @@ import fs from 'node:fs';
 const root = 'C:/Program Files/Blender Foundation', cand = process.env.BLENDER ? [ process.env.BLENDER ] : ( fs.existsSync( root ) ? fs.readdirSync( root ) : [] ).filter( ( d ) => /^Blender 5/.test( d ) ).sort().reverse().map( ( d ) => `${root}/${d}/blender.exe` );
 const blender = cand.find( ( p ) => fs.existsSync( p ) );
 if ( ! blender ) { console.error( 'Blender 5 was not found. Set BLENDER to its blender.exe.' ); process.exit( 1 ); }
-const args = process.argv.slice( 2 ), force = args.includes( '--force' ), name = args.find( ( a ) => ! /=|^--/.test( a ) ) || 'runner';
-const given = Object.fromEntries( args.filter( ( a ) => a.includes( '=' ) ).map( ( a ) => a.split( '=' ) ) ), known = JSON.parse( fs.readFileSync( 'tools/gen/human/people.json', 'utf8' ) );
+const args = process.argv.slice( 2 ), force = args.includes( '--force' ), name = args.find( ( a ) => ! /=|^--/.test( a ) ) || 'runner', only = args.find( ( a ) => a.startsWith( '--only=' ) )?.slice( 7 ) ?? '';
+const given = Object.fromEntries( args.filter( ( a ) => a.includes( '=' ) && ! a.startsWith( '--' ) ).map( ( a ) => a.split( '=' ) ) ), known = JSON.parse( fs.readFileSync( 'tools/gen/human/people.json', 'utf8' ) );
 const set = Object.entries( { ...known[ name ], ...given } ).map( ( [ k, v ] ) => `${k}=${v}` );
 if ( ! /^[a-z0-9_]+$/i.test( name ) ) { console.error( 'A name may hold letters, digits and _.' ); process.exit( 1 ); }
 const run = ( ...a ) => new Promise( ( done ) => {
 
 	let out = '';
-	const p = spawn( blender, [ '-b', '--factory-startup', '--python-exit-code', '1', '--python', 'tools/gen/human/figure.py', '--', ...a ] );
+	const p = spawn( blender, [ '-b', '--factory-startup', '--python-exit-code', '1', '--python', 'tools/gen/human/figure.py', '--', ...a ], { env: { ...process.env, PIECES: only } } );
 	const take = ( d ) => { out += d; for ( const l of String( d ).split( /\r?\n/ ) ) if ( /^(DRAPED|UNFOLD|BUILT|SETTING)|^  \w+ +\d+s$/.test( l ) ) console.log( l ); };
 	p.stdout.on( 'data', take );
 	p.stderr.on( 'data', take );

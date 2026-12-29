@@ -72,7 +72,7 @@ function step( dt ) {
 	playing?.( gd );
 	updateGame( gd, dt );
 	tellBoard( board, gd );
-	if ( gd.state === STATE.OVER && ( over += dt ) > ( gd.caught ? 2.1 : 1.7 ) ) finish();
+	if ( gd.state === STATE.OVER && ( over += dt ) > ( gd.caught ? 2.4 : 1.7 ) ) finish();
 	updateBoard( board, gd, dt, time );
 	updateSound( sound, gd, dt, line.shift, camera );
 

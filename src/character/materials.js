@@ -188,7 +188,7 @@ export function createPersonMaterials( M, { outfit = 'ember', tone = 'light', un
 
 	{ // Skin.
 		const m = lib.skin = new SkinMaterial();
-		const S1 = surf( 'skin', st, 1 ), S2 = surf( 'skin', st.mul( 1 ).add( .37 ), .37 ), big = mask( st.mul( 5 ) ), dots = mask( st.mul( 15 ) ).a, comb = mask( vec2( st.x.mul( 30 ), st.y.mul( 9 ) ) );
+		const S1 = surf( 'skin', st, 1 ), S2 = surf( 'skin', st.mul( 1 ).add( .37 ), .37 ), big = mask( st.mul( 5 ) ), dots = mask( st.mul( 27 ) ).a, comb = mask( vec2( st.x.mul( 30 ), st.y.mul( 9 ) ) );
 		const lip = smoothstep( .45, 1, extra ), nail = smoothstep( .12, .45, extra ).mul( smoothstep( .75, .6, extra ) ), hair = pid;
 		const base = tint( 'skin' );
 		let c = base.mul( mix( S1.c, S2.c, .4 ).mul( 1.12 ) );
@@ -199,7 +199,7 @@ export function createPersonMaterials( M, { outfit = 'ember', tone = 'light', un
 		c = mix( c, base.mul( vec3( 1.08, .93, .88 ) ), nail.mul( .8 ) );
 		// Stubble is a scatter of dots, cropped hair a thick one.
 		const beard = smoothstep( .02, .28, hair ), crop = smoothstep( .45, .8, hair );
-		const cover = max( smoothstep( float( .66 ).sub( beard.mul( .12 ) ), float( .80 ).sub( beard.mul( .12 ) ), dots ).mul( beard ), smoothstep( .30, .62, comb.a.mul( .65 ).add( comb.g.mul( .35 ) ) ).mul( crop ) );
+		const cover = max( smoothstep( float( .66 ).sub( beard.mul( .12 ) ), float( .84 ).sub( beard.mul( .12 ) ), dots ).mul( beard ).mul( .6 ), smoothstep( .30, .62, comb.a.mul( .65 ).add( comb.g.mul( .35 ) ) ).mul( crop ) );
 		c = c.mul( mix( vec3( 1 ), vec3( .84, .85, .89 ), beard.mul( big.g.mul( .5 ).add( .5 ) ) ) );
 		c = mix( c, c.mul( .5 ), crop.mul( .75 ) );
 		c = mix( c, tint( 'hair' ), cover.mul( mix( float( .62 ), float( .92 ), crop ) ) );
@@ -213,6 +213,17 @@ export function createPersonMaterials( M, { outfit = 'ember', tone = 'light', un
 		m.sheenNode = base.mul( .10 );
 		m.sheenRoughnessNode = float( .45 );
 	}
+	lib.face = lib.skin;								// the same skin on a mesh of its own, which has the expressions
+	{ // Inside the mouth: gums, tongue and teeth, wet all over. Little light gets in, and hardly any to the back.
+		const m = lib.mouth = new SkinMaterial(), tooth = smoothstep( .6, .9, pid ), tongue = smoothstep( .1, .2, pid ).mul( smoothstep( .5, .4, pid ) ), spots = mask( st.mul( 26 ) );
+		const flesh = mix( vec3( .47, .145, .125 ), vec3( .55, .215, .19 ).mul( spots.g.mul( .35 ).add( .8 ) ), tongue ), enamel = mix( vec3( .80, .73, .62 ), vec3( .70, .60, .46 ), spots.b.mul( .5 ) );
+		m.colorNode = vec4( mix( flesh, enamel, tooth ).mul( occ.pow( mix( mix( float( 1.25 ), float( .75 ), tongue ), float( .70 ), tooth ) ) ), 1 );
+		m.roughnessNode = mix( float( .34 ), float( .20 ), tooth );
+		m.aoNode = occ;
+		m.ior = 1.45;
+		m.specularIntensityNode = occ;
+	}
+	const look = uniform( new THREE.Vector2() );		// where the lids are, seen from the eye: how far it looks down, and how far they are shut
 	{ // Eyes: iris behind a clear, wet cornea.
 		const m = lib.eye = new THREE.MeshPhysicalNodeMaterial(), a = extra.mul( Math.PI ), q = st, th = atan( q.y, q.x );
 		const streak = mask( vec2( th.mul( 1.9 ), a.mul( 1.1 ) ) ).g.mul( .6 ).add( mask( vec2( th.mul( 5.3 ), a.mul( .7 ).add( .4 ) ) ).a.mul( .4 ) ), px = fwidth( a );
@@ -222,7 +233,7 @@ export function createPersonMaterials( M, { outfit = 'ember', tone = 'light', un
 		let c = mix( iris, white, smoothstep( float( .43 ), px.add( .50 ), a ) );
 		c = c.mul( smoothstep( float( .155 ), px.add( .185 ), a ) );
 		// The lids and lashes shade the ball where they meet it, the upper one most.
-		const lid = smoothstep( .40, .16, st.y ).mul( smoothstep( - .40, - .20, st.y ) );
+		const up = st.y.sub( look.x ), lid = smoothstep( float( .40 ).sub( look.y ), float( .16 ).sub( look.y ), up ).mul( smoothstep( - .40, - .20, up ) );
 		c = c.mul( lid.mul( .72 ).add( .28 ) );
 		m.colorNode = vec4( c, 1 );
 		m.roughnessNode = mix( float( .5 ), float( .06 ), lid );
@@ -313,6 +324,6 @@ export function createPersonMaterials( M, { outfit = 'ember', tone = 'light', un
 	const wear = ( name ) => { const { label, ...c } = OUTFITS[ name ]; void label; set( c ); };
 	wear( outfit );
 	set( TONES[ tone ] );
-	return { lib, wear, tone: ( n ) => set( TONES[ n ] ), set };
+	return { lib, wear, tone: ( n ) => set( TONES[ n ] ), set, look: look.value };
 
 }

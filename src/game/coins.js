@@ -6,7 +6,7 @@ import { COIN } from '../sim/gameData.js';
 import { SHADOW_LAYER } from '../world/world.js';
 
 /** Coins are there from FAR metres on, growing in over the last GROW of them. Those nearer than NEAR are drawn in full, those nearer than SHADE cast a shadow. */
-const FAR = 255, GROW = 45, NEAR = 15, SHADE = 80, POPS = 14, POP = .34, NIL = 1e-4;
+const FAR = 255, GROW = 45, NEAR = 15, SHADE = 80, POPS = 14, POP = .34, GO = .35, NIL = 1e-4;
 
 /** Places in one instanced mesh. The lowest free one goes first and nothing beyond the last taken one is drawn. A coin keeps its place as long as it is
  *  there: the renderer tells its motion by comparing the same place in two frames. */
@@ -31,6 +31,7 @@ export function createCoins( { scene, assets, M } ) {
 	const coins = {
 		far, near, shade, all: [ far, near, shade ],
 		drawn: new Int16Array( MAX.coins ), drawnCount: 0,			// coins that have a place
+		keep: 1,													// how much is left of all of them, once the runner is caught
 		shift: 0,													// of the line, in the last picture
 		popAt: new Int16Array( POPS ), popX: f(), popY: f(), popZ: f(), popTurn: f(), popSide: f(), popAge: f(), nextPop: 0		// coins being taken: their place among the near ones, or -1; where from, seen from the runner's chest; angle; how far out to the side; seconds since
 	};
@@ -44,6 +45,7 @@ export function clearCoins( coins ) {
 	for ( const p of coins.all ) { p.used.fill( 0 ); p.at.fill( - 1 ); for ( let i = 0; i < p.size; i ++ ) put( p.matrix, i, 0, 0, 0, 0, 0 ); }
 	coins.popAt.fill( - 1 );
 	coins.drawnCount = 0;
+	coins.keep = 1;
 
 }
 
@@ -107,6 +109,9 @@ export function updateCoins( coins, gd, s, shift, { rig, group }, time, dt ) {
 		giveBack( far, i ); giveBack( near, i ); giveBack( shade, i );
 
 	}
+	// Once the runner is caught the camera turns round in front of them, where the next coins would hang before its lens.
+	coins.keep = gd.caught ? Math.max( NIL, coins.keep - dt / GO ) : 1;
+	const keep = coins.keep;
 	let n = 0;
 	for ( let j = 0; j < coinCount; j ++ ) {
 
@@ -114,12 +119,12 @@ export function updateCoins( coins, gd, s, shift, { rig, group }, time, dt ) {
 		if ( d > FAR ) continue;
 		drawn[ n ++ ] = i;
 		// Each a little behind the one before it, so that a wave runs along the trail.
-		const x = coinX[ i ], y = coinY[ i ], z = coinZ[ i ] + shift, angle = angleAt( coinZ[ i ], time ), size = Math.min( 1, ( FAR - d ) / GROW ), full = d < NEAR && near.at[ i ] >= 0;
+		const x = coinX[ i ], y = coinY[ i ], z = coinZ[ i ] + shift, angle = angleAt( coinZ[ i ], time ), size = Math.min( 1, ( FAR - d ) / GROW ) * keep, full = d < NEAR && near.at[ i ] >= 0;
 		// It takes its new place, too small to see, a little before it is shown there: then its motion is known when it matters.
 		const a = placeOf( far, i ), b = d < NEAR + 2 ? placeOf( near, i ) : - 1, c = d < SHADE ? placeOf( shade, i ) : - 1;
 		if ( a >= 0 ) put( far.matrix, a, x, y, z, angle, full ? NIL : size );
-		if ( b >= 0 ) put( near.matrix, b, x, y, z, angle, full ? 1 : NIL );
-		if ( c >= 0 ) put( shade.matrix, c, x, y, z, angle, 1 );
+		if ( b >= 0 ) put( near.matrix, b, x, y, z, angle, full ? keep : NIL );
+		if ( c >= 0 ) put( shade.matrix, c, x, y, z, angle, keep );
 
 	}
 	coins.drawnCount = n;
@@ -128,7 +133,7 @@ export function updateCoins( coins, gd, s, shift, { rig, group }, time, dt ) {
 		if ( popAt[ i ] < 0 ) continue;
 		// Round the runner's side, where one sees it from behind, and into the chest: smaller all the way, faster and faster at the end.
 		const t = popAge[ i ] += dt, u = Math.min( 1, t / POP ), left = 1 - u * u * ( 3 - 2 * u ), out = Math.sin( Math.PI * u );
-		if ( u < 1 ) put( near.matrix, popAt[ i ], cx + popX[ i ] * left + popSide[ i ] * out, cy + popY[ i ] * left + .16 * out, cz + popZ[ i ] * left + .12 * out, popTurn[ i ] + t * ( 3 + 34 * t ), 1 - .92 * u ** 1.3 );
+		if ( u < 1 ) put( near.matrix, popAt[ i ], cx + popX[ i ] * left + popSide[ i ] * out, cy + popY[ i ] * left + .16 * out, cz + popZ[ i ] * left + .12 * out, popTurn[ i ] + t * ( 3 + 34 * t ), ( 1 - .92 * u ** 1.3 ) * keep );
 		else endPop( coins, i );
 
 	}

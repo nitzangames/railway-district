@@ -14,7 +14,7 @@ plus close orbits. Each entry names the system at fault, because that is where t
 | 5 | Trees change leaf size between detail levels, spread over several metres | game, close to the walls | Models | Same leaves at every level, as the small plants have now |
 | 6 | Bay numbers on the roller shutters bridge the slats | orbit 100 | Geometry | `ribbed_text` for horizontal ribs |
 | 7 | One resolution of person for every distance (462,000 triangles, about 2 ms) | follow cameras | Level of detail | Coarser body and clothes for the running camera |
-| 8 | Faces have one expression and never blink | movement studio, close shots | Animation | Blink, jaw and brow shapes |
+| 8 | Eyes, brows and mouth move, the rest of the face hardly does: no wrinkles on the forehead, cheeks stay smooth; faces are symmetrical | movement studio, close shots | Eight shapes for the whole face | Creases as a second normal map, faded in with the shape; left and right halves apart |
 | 9 | Hoodie moves only with body and thighs, no swing of its own | movement studio, sprint | Animation | Springs for the hem like those for hood and cords |
 | 10 | Looking back along the platform shows where the world ends | review scene, follow camera `ahead` | Composition | Not in the game |
 | 11 | A few bright single pixels along the overhead wires while moving | review scene | Upscaler | Wires as lines of constant width on screen. The game has none over the tracks any more |
@@ -33,6 +33,17 @@ plus close orbits. Each entry names the system at fault, because that is where t
 
 ## Fixed
 
+- **Nobody saw the faces in play** (2026-12-29): the camera stayed behind both people, also when the runner was caught. Now it runs on past them and turns round to the front in 1.35 s (`goRound` in `src/game/camera.js`), along half an ellipse chosen beforehand so that nothing stands in the way; where the front is blocked it stops at the side. `tools/check-caught.mjs`, 603 catches: in front of them in 96 %, never inside anything, fastest turn 7.1 degrees in a frame; 2 catches end the swing with a jolt (between two wagons, where the runner comes to rest somewhere else than foreseen).
+  - *The line behind the runner* is put down again while the camera looks across it, one stretch a frame (`putBehind` in `src/world/line.js`), and closed off by a tunnel before the first stretch. Live at 1440p: 58 to 60 pictures a second while it turns, at most three of them late, no shader built.
+  - *Held off the track*: caught between two tracks, the runner stopped there and the watchman grasped at nothing in 40 of 669 catches. They now finish the step across: 3 of 669. Caught at the edge of a roof they fall instead of sinking.
+  - *Trains drove through the two of them* in 19 of 413 catches. What comes on their track now pulls up 6 m short (`haltTraffic`); 1 of 413 left, a trolley already on top of them.
+- **Faces had one expression and never blinked** (2026-12-29). Eight shapes made in `tools/gen/human/express.py`, moods in `src/character/moods.js`, behaviour in `faceLogic.js`, tested by `tools/check-face.mjs`:
+  - *Lids* turn about the eyeball instead of sliding over it. Seen from the front 188 mm² of the eye show at rest, 218 wide open, nothing when shut, and the ball comes through nowhere on the way. Every blink closes the eye; 28 a minute in play.
+  - *The mouth* is cut open along the line of the lips, with teeth, gums and tongue behind. A smile looked like a snarl at first: the teeth were grey and lay too far back, the upper lip hardly rose.
+  - *A strand of lip across the open mouth* (watchman and courier): a point on the cut that did not belong to the opening counted as upper lip in the middle of the lower one. The test now looks for skin that is drawn out.
+  - *Stubble broke up into dark dots* where skin stretches. Finer and softer.
+  - *In the game the watchman did not open their mouth to shout*, although the studio showed it: they are put in their place in the same moment, which cleared their face. `check-play.mjs` now looks at the mouth in the game itself.
+  - Cost: about .3 ms of script a frame; 66 to 67 pictures a second at 2560 x 1440, 67 to 68 with the old people (alternating, seed 9). The two people in play grew from 14.3 to 21.9 MB, the packed game stays at 159 MB.
 - **The game was silent** (2026-12-29). `tools/gen/sound.py` calculates 44 sounds in 96 versions (9.7 MB, 7.2 MB packed), `src/game/sound.js` plays them by what bodies, events and trains do:
   - Whole runs through the real mixer (`tools/check-sound.mjs`): -18 to -21 LUFS while running, -32 to -34 when only the place is heard, highest point .92, at most 12 of 28 channels in use, every event and every step heard.
   - Frames: 16.68 ms with and without at 1600 x 900, none late. Setting it up takes 67 ms and is done behind the loading screen.

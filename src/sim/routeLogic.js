@@ -1,5 +1,5 @@
 // Logic: which stretch of the line comes where. Endless, and the same for the same seed.
-import { APART, MAX, OPEN, S, START } from './balance.js';
+import { APART, BEFORE, MAX, OPEN, S, START } from './balance.js';
 import { RNG } from './gameData.js';
 import { roll } from './rng.js';
 
@@ -13,9 +13,10 @@ export function startRoute( gd, seed ) {
 
 }
 
-/** Kind of stretch n. As far ahead as anybody asks; behind, the last MAX.stretches are known. */
+/** Kind of stretch n. As far ahead as anybody asks; behind, the last MAX.stretches are known, and a few before the first. */
 export function stretchAt( gd, n ) {
 
+	if ( n < 0 ) return BEFORE[ Math.min( - 1 - n, BEFORE.length - 1 ) ];
 	while ( gd.stretchCount <= n + 1 ) more( gd );
 	return gd.stretch[ n & MAX.stretches - 1 ];
 

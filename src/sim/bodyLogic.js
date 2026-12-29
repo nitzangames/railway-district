@@ -94,8 +94,8 @@ export function tickBody( B, b, L, h, ground, world ) {
 	const down = act >= ACT.FALL, v = - B.vz[ b ], asked = B.goal[ b ], goal = down ? 0 : act === ACT.STUMBLE ? Math.max( asked * .55, Math.min( asked, 1.6 ) ) : asked;
 	const rate = act === ACT.CAUGHT ? L.heldDrag : down ? L.fallDrag : act === ACT.STUMBLE && goal < v ? L.stumbleDrag : goal > v ? L.accel * ( 1 - .45 * Math.min( 1, v / 10 ) ) : L.brake;
 	B.vz[ b ] = - ( v + Math.max( - rate * h, Math.min( rate * h, goal - v ) ) );
-	// Across it: speed up towards the lane, and slow down in time to stop on it.
-	const dx = B.lane[ b ] - B.x[ b ], top = Math.min( L.sideSpeed * ( .35 + .65 * Math.min( 1, Math.abs( v ) / 6 ) ), Math.sqrt( 2 * L.turnAccel * .8 * Math.abs( dx ) ) ), side = down ? 0 : Math.sign( dx ) * ( Math.abs( v ) < .3 && Math.abs( dx ) < .05 ? 0 : top );
+	// Across it: speed up towards the lane, and slow down in time to stop on it. Somebody who is held still gets there.
+	const dx = B.lane[ b ] - B.x[ b ], top = Math.min( L.sideSpeed * ( .35 + .65 * Math.min( 1, Math.abs( v ) / 6 ) ), Math.sqrt( 2 * L.turnAccel * .8 * Math.abs( dx ) ) ), side = down && act !== ACT.CAUGHT ? 0 : Math.sign( dx ) * ( Math.abs( v ) < .3 && Math.abs( dx ) < .05 ? 0 : top );
 	// Never further than the lane in one step: whoever overshoots by a hair every time shakes from side to side for ever.
 	const across = Math.sign( side ) * Math.min( Math.abs( side ), Math.abs( dx ) / h );
 	B.vx[ b ] += Math.max( - L.turnAccel * h, Math.min( L.turnAccel * h, across - B.vx[ b ] ) );
@@ -133,9 +133,9 @@ export function tickBody( B, b, L, h, ground, world ) {
 	} else {
 
 		// Off an edge: into the air, unless they are on their way across to something just as high.
-		const off = B.y[ b ] - g > .30 && act < ACT.FALL;
+		const held = act === ACT.CAUGHT, off = B.y[ b ] - g > .30 && ( act < ACT.FALL || held );
 		if ( off && Math.abs( dx ) > .4 && Math.abs( ground( world, b, B.lane[ b ], B.z[ b ], B.y[ b ] ) - B.y[ b ] ) < .35 ) B.ground[ b ] = B.y[ b ];
-		else if ( off ) { setAct( B, b, ACT.AIR, 0 ); B.vy[ b ] = 0; }
+		else if ( off ) { setAct( B, b, ACT.AIR, 0 ); B.vy[ b ] = 0; if ( held ) B.want[ b ] = ACT.CAUGHT; }
 		else B.y[ b ] += Math.max( - 2.6 * h, Math.min( Math.max( 3.2, Math.abs( v ) * .8 ) * h, g - B.y[ b ] ) );		// uneven ground and ramps, not steps
 		B.left[ b ] -= h;
 		if ( act !== ACT.RUN && act !== ACT.DOWN && act !== ACT.CRASH && act !== ACT.CAUGHT && B.left[ b ] <= 0 && B.act[ b ] === act ) setAct( B, b, act === ACT.FALL ? ACT.DOWN : ACT.RUN, 0 );

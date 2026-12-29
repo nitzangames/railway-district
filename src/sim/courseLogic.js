@@ -126,6 +126,21 @@ export function moveThings( gd, s, h ) {
 
 }
 
+/** Somebody is held at z on the track at x: what comes towards them there pulls up short of them, all of it together. */
+export function haltTraffic( gd, x, z ) {
+
+	const { movers, moverCount, thingKind, thingX, thingZ, thingV } = gd;
+	let most = 1e9;
+	for ( let j = 0; j < moverCount; j ++ ) {
+
+		const i = movers[ j ], free = z - thingZ[ i ] - KIND_D[ thingKind[ i ] ];
+		if ( Math.abs( thingX[ i ] - x ) < KIND_W[ thingKind[ i ] ] + .8 && thingZ[ i ] < z ) most = Math.min( most, Math.sqrt( 2 * GAME.haltBrake * Math.max( 0, free - GAME.halt ) ) );
+
+	}
+	for ( let j = 0; j < moverCount; j ++ ) { const i = movers[ j ]; if ( Math.abs( thingX[ i ] - x ) < KIND_W[ thingKind[ i ] ] + .8 && thingZ[ i ] < z ) thingV[ i ] = Math.min( thingV[ i ], most ); }
+
+}
+
 /** Lay out the line until it reaches as far as the runner can see, and clear what they have left behind. */
 export function layCourse( gd, s ) {
 

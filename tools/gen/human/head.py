@@ -81,6 +81,26 @@ def lids(f):
     return .0143, lambda t: .0050 * op * np.maximum(1 - np.abs(t + .12) ** 2.5 / 1.32, 0) ** .9 + .0004 * t, lambda t: -.0050 * np.maximum(1 - np.abs(t - .10) ** 2.3 / 1.24, 0) ** .85
 
 
+def across(x, y):
+    """A place on the face as metres along the opening of the nearer eye, outwards, and up from its middle."""
+    x, L = np.abs(x) - EYE[0], across.lean
+    return x * L[0, 0] + (y - EYE[1]) * L[1, 0], x * L[0, 1] + (y - EYE[1]) * L[1, 1]
+
+
+across.lean = rot(Z, 4)                                                      # the outer corner lies a little higher
+
+
+def lid_fold(f, x, y, z):
+    """Metres the skin stands out round the eye: the fold above the upper lid, the skin that hangs over it, the edge of the lid and the line under the lower one."""
+    long, upper, _ = lids(f)
+    a, c = across(x, y)
+    t = a / .0175
+    at = .0092 - .0052 * np.abs(t + .05) ** 2.2
+    on = (1 - _s(.72, 1.05, np.abs(t))) * _s(-.060, -.070, z)
+    lash = c - upper(np.clip(a / long, -1, 1))
+    return on * (.0013 * _g(c - at - .0030, .0030) - .0015 * _g(c - at, .0010) + .0005 * _g(lash - .0010, .0011) * (np.abs(a) < long)) - on * .0006 * _g(c + .0105 - .0030 * t * t, .0013)
+
+
 def head(f=Face(), h=.0014, neck=1.0):
     """The skin of head and neck as a Vox in the head frame."""
     v = Vox((-.115, -.265, -.150), (.115, .128, .135), h, reach=.040)
@@ -112,20 +132,9 @@ def head(f=Face(), h=.0014, neck=1.0):
     B(ball(e, EYE_R + .0017), .0060)
     B(ell(e + (.003, -.0128, .0016), (.0140, .0046, .0100)), .009)                                          # the soft bag below
     long, upper, under = lids(f)
-    lean = rot(Z, 4)
+    lean = across.lean
 
-    def across(x, y):
-        x = np.abs(x)
-        return (x - e[0]) * lean[0, 0] + (y - e[1]) * lean[1, 0], (x - e[0]) * lean[0, 1] + (y - e[1]) * lean[1, 1]
-
-    # The fold above the upper lid, and the skin that hangs over it.
-    def crease(x, y, z):
-        a, c = across(x, y)
-        t = a / .0175
-        at = .0092 - .0052 * np.abs(t + .05) ** 2.2
-        on = (1 - _s(.72, 1.05, np.abs(t))) * _s(-.060, -.070, z)
-        lash = c - upper(np.clip(a / long, -1, 1))
-        return on * (.0013 * _g(c - at - .0030, .0030) - .0015 * _g(c - at, .0010) + .0005 * _g(lash - .0010, .0011) * (np.abs(a) < long)) - on * .0006 * _g(c + .0105 - .0030 * t * t, .0013)
+    crease = lambda x, y, z: lid_fold(f, x, y, z)
     v.swell(crease, (-.058, -.022, -.125), (.058, .024, -.055))
 
     def almond(x, y, z):

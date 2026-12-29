@@ -380,8 +380,8 @@ def torch_parts(sk, s='r'):
 
 
 # -- moustache ------------------------------------------------------------------------------------------------------------
-def moustache(sk, V, N, e, k, seed):
-    from .assemble import strands
+def moustache(sk, V, N, e, k, seed, moves):
+    from .assemble import carried, strands
     r = np.random.default_rng(seed + 90)
     out = []
     for m in (-1, 1):
@@ -396,5 +396,6 @@ def moustache(sk, V, N, e, k, seed):
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         A = strands(V[i] - nn * .0005, d, nn, .0105 + .0055 * r.random(n), np.full(n, .00022), .34 + .22 * r.random(n))
         c = np.stack([np.ones(len(A[0])), np.zeros(len(A[0])), np.full(len(A[0]), .5), A[3]], 1)
-        out.append(Part('hair', A[0] * k + e, A[1], rigid(sk, len(A[0]), ('head', 1)), A[0][:, :2], col=c, N=A[2]))
+        to = carried(A[0], i, moves)
+        out.append(Part('hair', A[0] * k + e, A[1], rigid(sk, len(A[0]), ('head', 1)), A[0][:, :2], {q: v * k + e for q, v in to.items()}, col=c, N=A[2], morphN={q: A[2] for q in to}))
     return out

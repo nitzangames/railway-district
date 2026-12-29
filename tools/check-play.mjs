@@ -2,6 +2,7 @@
 import puppeteer from 'puppeteer-core';
 import { createServer } from 'vite';
 import { ACT, STATE } from '../src/sim/gameData.js';
+import { SHAPES } from '../src/character/moods.js';
 let url = process.argv.find( ( a ) => a.startsWith( '--url=' ) )?.slice( 6 ), vite = null;
 if ( ! url ) { vite = await createServer( { server: { port: 0, hmr: false, forwardConsole: false }, logLevel: 'error' } ); await vite.listen(); url = vite.resolvedUrls.local[ 0 ]; }
 let b = null;
@@ -20,9 +21,13 @@ try {
 	expect( await until( () => window.ready && ! document.getElementById( 'loading' ), 50000 ), `ready after ${( ( Date.now() - t ) / 1000 ).toFixed( 1 )} s` );
 	await wait( 600 ); await pic( 'title' );
 	expect( ( await now() ).mode === 'title', 'opens on the title' );
+	// The greatest value of each shape the meshes of both faces have been given, from here on.
+	await p.evaluate( () => { const seen = window.faces = { runner: new Float64Array( 8 ), watchman: new Float64Array( 8 ) }, look = () => { for ( const [ n, who ] of [ [ 'runner', app.person ], [ 'watchman', app.chaser.person ] ] ) for ( const l of who.looks ) seen[ n ][ l.by ] = Math.max( seen[ n ][ l.by ], l.weights[ l.at ] ); requestAnimationFrame( look ); }; look(); } );
+	const face = ( who, shape ) => p.evaluate( ( who, i ) => window.faces[ who ][ i ], who, SHAPES.indexOf( shape ) );
 	await key( 'Space' ); await wait( 700 );
 	let a = await now();
 	expect( a.mode === 'play' && a.state === STATE.RUN && a.far > 1, 'Space starts the run' );
+	expect( await face( 'watchman', 'round' ) > .9 && await face( 'watchman', 'open' ) > .5, 'the watchman opens their mouth to shout' );
 	const heard = () => p.evaluate( () => { const s = app.sound.speaker; return s ? { state: s.ctx.state, played: s.played, volume: s.out.gain.value, wind: s.loops[ 7 ].gain.value } : {}; } );
 	let h = await heard();
 	expect( h.state === 'running' && h.played > 2 && h.wind > .01, `the first key lets it be heard: ${h.played} sounds after ${a.far.toFixed( 0 )} m` );
@@ -41,6 +46,7 @@ try {
 	expect( ( await heard() ).state === 'suspended', 'and is silent' );
 	await key( 'Space' ); await wait( 500 );
 	expect( ( await now() ).far > c.far, 'Space carries on' );
+	expect( await face( 'runner', 'shut' ) > .9 && await face( 'runner', 'up' ) > .5 && await face( 'runner', 'knit' ) > .3, 'the runner has blinked, raised their brows and knit them' );
 	h = await heard(); expect( h.state === 'running' && h.volume === 1, 'and is heard again' );
 	await key( 'KeyM' ); await wait( 400 ); h = await heard();
 	expect( h.state === 'suspended' && await p.evaluate( () => localStorage.getItem( 'railway-district.sound' ) === 'off' && document.querySelector( '.speaker' ).classList.contains( 'off' ) ), 'M turns the sound off, and that is remembered' );

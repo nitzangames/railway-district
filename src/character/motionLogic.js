@@ -780,18 +780,20 @@ function rest( mo, o, speed ) {
 /** Arms of somebody who is caught: channel, degrees at the jerk, how much of the flailing is in it, more on the left side, degrees when they stand and pant. */
 const HELD = Float64Array.of( A.flex, 58, 1, 14, 58, A.out, 46, 0, - 8, 14, A.elbow, 58, 1, 0, 16, A.curl, 14, 0, 0, 22, A.wrist, - 24, 0, 0, - 34, A.shrug, 12, 0, 0, 9, A.turn, 4, 0, 0, 10 );
 
-/** Caught by the hood: chest and head snap back, arms fly up; then, standing, out of breath with hands on knees. */
+/** Caught by the hood: chest and head snap back, arms fly up; then, standing, out of breath with hands on knees and the head up. */
 function held( mo, o, S, me ) {
 
 	const on = mo.act === ACT.CAUGHT, t = S.t[ me ], k = mo.rig.k;
-	const e = mo.jerk = on ? ease( .02, .14, t ) * ( 1 - ease( .55, 1.05, t ) ) : 0, b = mo.spent = on ? ease( .95, 1.55, t ) * ( 1 - ease( .3, 1.6, mo.speed ) ) : 0;
+	const e = mo.jerk = on ? ease( .02, .14, t ) * ( 1 - ease( .75, 1.35, t ) ) : 0, b = mo.spent = on ? ease( 1.9, 2.7, t ) * ( 1 - ease( .3, 1.6, mo.speed ) ) : 0;
 	if ( ! on ) return;
-	o[ C.ppitch ] += ( - 2 * e + 20 * b ) * RAD; o[ C.spitch ] += ( - 15 * e + 27 * b ) * RAD; o[ C.hpitch ] += ( 13 * e + 20 * b ) * RAD;
+	// The hands stay up a while longer than it takes to stand straight again.
+	const up = ease( .02, .14, t ) * ( 1 - .62 * ease( .8, 1.5, t ) ) * ( 1 - ease( 1.6, 2.2, t ) );
+	o[ C.ppitch ] += ( - 2 * e + 20 * b ) * RAD; o[ C.spitch ] += ( - 15 * e + 27 * b ) * RAD; o[ C.hpitch ] += ( 13 * e - 4 * b ) * RAD;
 	o[ C.pz ] += .075 * b * k; o[ C.py ] -= .05 * b * k;
 	for ( let s = 0; s < 2; s ++ ) {
 
-		const i = ARMS + s * NA, w = Math.sin( mo.time * 13 + s * 2 ) * 9;
-		for ( let j = 0; j < HELD.length; j += 5 ) o[ i + HELD[ j ] ] = mix( mix( o[ i + HELD[ j ] ], ( HELD[ j + 1 ] + HELD[ j + 2 ] * w + HELD[ j + 3 ] * s ) * RAD, e ), HELD[ j + 4 ] * RAD, b );
+		const i = ARMS + s * NA, w = Math.sin( mo.time * 13 + s * 2 ) * 9 * e;
+		for ( let j = 0; j < HELD.length; j += 5 ) o[ i + HELD[ j ] ] = mix( mix( o[ i + HELD[ j ] ], ( HELD[ j + 1 ] + HELD[ j + 2 ] * w + HELD[ j + 3 ] * s ) * RAD, up ), HELD[ j + 4 ] * RAD, b );
 
 	}
 	o[ C.spitch ] += b * .035 * Math.sin( mo.time * 7.5 );

@@ -13,6 +13,8 @@ import { coverPerson, createPerson, loadPerson, PERSON_SURFACES, resetPerson, up
 import { OUTFITS, TONES } from './materials.js';
 import { STANCE } from './motionData.js';
 import { L } from './channels.js';
+import { MOOD, SAY } from './moods.js';
+import { blink, feel, pinFace, speak } from './faceLogic.js';
 
 const $ = ( id ) => document.getElementById( id );
 const el = ( tag, props = {}, ...kids ) => { const e = Object.assign( document.createElement( tag ), props ); e.append( ...kids ); return e; };
@@ -77,7 +79,7 @@ export const VIEWS = {
 	chase: { label: 'Game', at: [ 0, 1.15, - 1.2 ], az: 0, el: 15, d: 4.6, fov: 50 },
 	back: { label: 'Back', at: [ 0, 1.0, 0 ], az: 0, el: 6, d: 4.4, fov: 28 },
 	feet: { label: 'Feet', at: [ 0, .16, 0 ], az: 100, el: 7, d: 2.0, fov: 30 },
-	face: { label: 'Face', at: [ 0, 1.60, 0 ], az: 160, el: 2, d: 1.25, fov: 24 },
+	face: { label: 'Face', at: [ 0, 1.60 * loaded.data.stature / 1.76, 0 ], az: 160, el: 2, d: 1.25, fov: 24 },
 	torso: { label: 'Clothes', at: [ 0, 1.18, 0 ], az: 28, el: 8, d: 2.2, fov: 26 }
 };
 const box = new THREE.Box3( new THREE.Vector3( - .4, 0, - .4 ), new THREE.Vector3( .4, 1.8, .4 ) ), follow = new THREE.Vector3(), base = new THREE.Vector3();
@@ -137,6 +139,8 @@ function tour() {
 }
 
 const ACTIONS = [ [ 'Jump', 'Space', () => jump( S, ME, LEGS ) ], [ 'Slide', 'S', () => slide( S, ME, LEGS ) ], [ 'Vault', 'V', vault ], [ 'Stumble', 'X', () => stumble( S, ME, LEGS ) ], [ 'Step left', 'A', () => { S.lane[ ME ] -= 1.4; } ], [ 'Step right', 'D', () => { S.lane[ ME ] += 1.4; } ], [ 'Fall', 'F', () => S.act[ ME ] === ACT.DOWN ? rise( S, ME, LEGS ) : fall( S, ME ) ], [ 'High jump', 'J', () => jump( S, ME, LEGS, 2.2 ) ] ];
+/** Moods to hold; the first lets the face do what it does by itself. */
+const FACES = [ [ 'By itself', null ], [ 'Smile', { smile: 1, open: .05, lids: .18, up: .4 } ], [ 'Effort', { wide: .9, knit: .9, lids: .25 } ], [ 'Startled', { lids: - .32, up: 1, open: .5, round: .2 } ], [ 'Angry', { knit: 1, wide: .25, lids: .1 } ], [ 'Out of breath', { open: .55, up: .3, lids: .26, knit: .2 } ], [ 'Eyes shut', { lids: 1 } ] ];
 const PACES = [ [ 'Stand', 0 ], [ 'Walk', 1.4 ], [ 'Jog', 3 ], [ 'Run', 5.6 ], [ 'Sprint', 9.5 ] ];
 
 // --- panel -----------------------------------------------------------------------------------------------------------
@@ -145,7 +149,8 @@ let mark = () => {}, show = () => {};
 const set = { bones: false, clay: false };
 if ( ! auto ) {
 
-	const act = ( f ) => () => { clock.demo = null; f(); mark(); };
+	const act = ( f ) => () => { clock.demo = null; f(); mark(); }, state = { outfit, tone, face: 'By itself' };
+	const shout = ( line ) => { state.face = 'By itself'; pinFace( person.face ); speak( person.face, SAY[ line ], .1 ); if ( shot !== 'face' ) look( 'face' ); };
 	const seg = ( items, cls = '' ) => { const d = el( 'div', { className: 'seg ' + cls } ); for ( const [ text, on, f ] of items ) { const b = el( 'button', { textContent: text, onclick: () => { f(); mark(); } } ); b.on = on; d.append( b ); } return d; };
 	// The slider runs from one named pace to the next in equal steps.
 	const pace = ( x ) => { const i = Math.min( Math.floor( x ), PACES.length - 2 ), a = PACES[ i ][ 1 ], b = PACES[ i + 1 ][ 1 ]; return a + ( b - a ) * ( x - i ); };
@@ -160,11 +165,12 @@ if ( ! auto ) {
 		el( 'section', {}, now, note, speed, el( 'div', { className: 'ticks' }, ...PACES.map( ( [ n, v ] ) => el( 'button', { textContent: n, onclick: act( () => { S.goal[ ME ] = v; speed.value = notch( v ); } ) } ) ) ) ),
 		el( 'section', {}, el( 'h3', { textContent: 'Actions' } ), el( 'div', { className: 'acts' }, ...ACTIONS.map( ( [ n, k, f ] ) => el( 'button', { onclick: act( f ) }, n, el( 'kbd', { textContent: k } ) ) ) ) ),
 		el( 'section', {}, el( 'h3', { textContent: 'Play' } ), seg( [ [ 'Tour of everything', () => !! clock.demo, () => clock.demo ? clock.demo = null : tour() ] ] ), el( 'div', { style: 'height:6px' } ), seg( [ [ 'Pause', () => clock.paused, () => { clock.paused = ! clock.paused; } ], [ 'Next frame', () => false, () => { clock.paused = true; clock.step = 1; } ], ...[ [ '1/8', .125 ], [ '1/4', .25 ], [ '1/2', .5 ], [ 'Real', 1 ] ].map( ( [ n, v ] ) => [ n, () => clock.rate === v, () => { clock.rate = v; clock.paused = false; } ] ) ], 'wrap' ) ),
+		el( 'section', {}, el( 'h3', { textContent: 'Face' } ), seg( FACES.map( ( [ n, f ] ) => [ n, () => state.face === n, () => { state.face = n; pinFace( person.face, f ); if ( f && shot !== 'face' ) look( 'face' ); } ] ), 'wrap' ), el( 'div', { style: 'height:6px' } ),
+			seg( [ [ 'Blink', () => false, () => blink( person.face ) ], [ '“Oi!”', () => false, () => shout( 'oi' ) ], [ '“Hey!”', () => false, () => shout( 'hey' ) ] ] ) ),
 		el( 'section', {}, el( 'h3', { textContent: 'Clothes' } ), seg( Object.entries( OUTFITS ).map( ( [ k, o ] ) => [ o.label, () => state.outfit === k, () => { state.outfit = k; person.materials.wear( k ); } ] ), 'wrap' ), el( 'div', { style: 'height:6px' } ), seg( Object.keys( TONES ).map( ( k ) => [ k[ 0 ].toUpperCase() + k.slice( 1 ), () => state.tone === k, () => { state.tone = k; person.materials.tone( k ); } ] ) ) ),
 		el( 'section', {}, el( 'h3', { textContent: 'Show' } ), check( 'Bones and planted feet', 'bones' ), check( 'Plain clay', 'clay' ) ),
 		el( 'section', {}, el( 'h3', { textContent: 'Measured' } ), el( 'table', {}, ...facts.map( ( f ) => f.row ) ) )
 	);
-	const state = { outfit, tone };
 	fetch( 'gen/human/people.json' ).then( ( r ) => r.json() ).then( ( all ) => {
 
 		if ( all.length < 2 ) return;
@@ -246,6 +252,8 @@ await loading.to( .72, 'Preparing the graphics', 2.5 );
 await pipe.compile( ( share ) => loading.to( .72 + .25 * share ) );
 window.app = Object.assign( engine, {
 	person, look, clock, advance, draw, orbit, vault, ACT, VIEWS,
+	/** The face: held in a shape (names as in F, in small letters), shut for a moment, moved by something, or saying something. */
+	pin: ( shape, yaw, pitch ) => pinFace( person.face, shape, yaw, pitch ), blink: () => blink( person.face ), feel: ( mood, amount, seconds ) => feel( person.face, MOOD[ mood ], amount, seconds ), say: ( line ) => speak( person.face, SAY[ line ] ),
 	/** The body everything follows, and what it can do. */
 	body: S, jump: ( height ) => jump( S, ME, LEGS, height ), slide: () => slide( S, ME, LEGS ), stumble: () => stumble( S, ME, LEGS ), fall: () => fall( S, ME ), rise: () => rise( S, ME, LEGS ),
 	/** Start over, already moving at a speed. */

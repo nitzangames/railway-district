@@ -5,6 +5,9 @@ import { files } from '../files.js';
 import { SHADOW_LAYER } from '../world/world.js';
 import { allocateMotion } from './motionData.js';
 import { resetMotion, updateMotion } from './motionLogic.js';
+import { allocateFace } from './faceData.js';
+import { resetFace, updateFace } from './faceLogic.js';
+import { SHAPES } from './moods.js';
 import { createRig, matrices } from './rig.js';
 import { createPersonMaterials } from './materials.js';
 
@@ -45,7 +48,7 @@ export async function loadPerson( name = 'runner', light = false ) {
 /** ground( x, z ): height of the ground there. */
 export function createPerson( scene, loaded, M, { ground, outfit = 'ember', tone } = {} ) {
 
-	const rig = createRig( loaded.data ), person = { outfit, rig, ground, motion: resetMotion( allocateMotion( rig, ground ) ), materials: null, group: new THREE.Group(), skeleton: new RigSkeleton( rig ), folds: [], seen: new Float32Array( [ 2, 2, - 1, - 1 ] ), stats: null };
+	const rig = createRig( loaded.data ), person = { outfit, rig, ground, motion: resetMotion( allocateMotion( rig, ground ) ), face: resetFace( allocateFace( loaded.data.settings?.seed ?? 1 ) ), materials: null, group: new THREE.Group(), skeleton: new RigSkeleton( rig ), folds: [], looks: [], seen: new Float32Array( [ 2, 2, - 1, - 1 ] ), stats: null };
 	const uniform = loaded.parts.some( ( p ) => p.material.name === 'vest' );
 	person.materials = createPersonMaterials( M, { outfit: uniform ? 'watch' : outfit, tone: tone ?? ( uniform ? 'weathered' : 'light' ), uniform } );
 	const eye = new THREE.Matrix4();
@@ -57,12 +60,13 @@ export function createPerson( scene, loaded, M, { ground, outfit = 'ember', tone
 		m.bind( person.skeleton, eye );
 		m.frustumCulled = false;
 		m.castShadow = m.receiveShadow = true;
-		if ( ! /^(eye|hair|label|eyelet|aglet|tee|tongue)$/.test( m.name ) ) m.layers.enable( SHADOW_LAYER );
+		if ( ! /^(eye|mouth|hair|label|eyelet|aglet|tee|tongue)$/.test( m.name ) ) m.layers.enable( SHADOW_LAYER );
 		if ( p.morphTargetDictionary ) {
 
 			m.morphTargetDictionary = p.morphTargetDictionary;
 			m.morphTargetInfluences = p.morphTargetInfluences.slice();
 			[ 'elbow_r', 'elbow_l', 'knee_r', 'knee_l', 'hip_r', 'hip_l', 'back_r', 'back_l', 'high_r', 'high_l' ].forEach( ( n, i ) => { if ( n in m.morphTargetDictionary ) person.folds.push( { weights: m.morphTargetInfluences, at: m.morphTargetDictionary[ n ], by: i } ); } );
+			SHAPES.forEach( ( n, i ) => { if ( n in m.morphTargetDictionary ) person.looks.push( { weights: m.morphTargetInfluences, at: m.morphTargetDictionary[ n ], by: i } ); } );
 
 		}
 		person.group.add( m );
@@ -75,15 +79,19 @@ export function createPerson( scene, loaded, M, { ground, outfit = 'ember', tone
 }
 
 /** Forget all movement: standing, both feet down. */
-export function resetPerson( person ) { resetMotion( person.motion ); }
+export function resetPerson( person ) { resetMotion( person.motion ); resetFace( person.face ); }
 
 /** S, me: bodies (sim/gameData.js) and which of them this is, already advanced by dt. */
 export function updatePerson( person, dt, S, me ) {
 
 	updateMotion( person.motion, dt, S, me );
 	person.group.position.set( S.x[ me ], 0, S.z[ me ] );
-	const f = person.motion.morph, folds = person.folds;
+	updateFace( person.face, person.motion, dt, S, me );
+	const f = person.motion.morph, w = person.face.weights, { folds, looks } = person;
 	for ( let j = 0; j < folds.length; j ++ ) folds[ j ].weights[ folds[ j ].at ] = f[ folds[ j ].by ];
+	for ( let j = 0; j < looks.length; j ++ ) looks[ j ].weights[ looks[ j ].at ] = w[ looks[ j ].by ];
+	// The lids are the head's, the shade they throw is drawn on the eye.
+	person.materials.look.set( Math.sin( person.face.eyes[ 1 ] ), .62 * Math.max( 0, person.face.lid ) );
 
 }
 

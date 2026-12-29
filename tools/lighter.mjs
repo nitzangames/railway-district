@@ -6,7 +6,8 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 const args = process.argv.slice( 2 ), names = args.filter( ( a ) => ! a.startsWith( '--' ) ), opt = Object.fromEntries( args.filter( ( a ) => a.startsWith( '--' ) ).map( ( a ) => { const [ k, v = true ] = a.slice( 2 ).split( '=' ); return [ k, v ]; } ) );
 const DIR = 'public/gen/human', error = + ( opt.error || 1.3 ) / 1000, SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, TYPES = { 5121: Uint8Array, 5122: Int16Array, 5125: Uint32Array, 5126: Float32Array };
 /** Share of the triangles to keep at least, and how much more the surface may be off. Faces and hands are what one looks at. */
-const KEEP = { skin: [ .40, .25 ], eye: [ .25, .5 ], hair: [ 1, 0 ], label: [ 1, 0 ], lens: [ 1, 0 ], helmet: [ .20, .5 ] };
+const KEEP = { skin: [ .40, .25 ], face: [ .30, .22 ], mouth: [ .30, .35 ], eye: [ .25, .5 ], hair: [ 1, 0 ], label: [ 1, 0 ], lens: [ 1, 0 ], helmet: [ .20, .5 ] };
+const LOOKS = [ 'half', 'shut', 'open', 'wide', 'smile', 'round', 'knit' ];
 await MeshoptSimplifier.ready;
 fs.mkdirSync( `${DIR}/play`, { recursive: true } );
 for ( const name of names ) {
@@ -36,8 +37,13 @@ for ( const name of names ) {
 			carry[ i * 8 + 7 ] = Math.min( .05, Math.max( - .05, sm.src[ i * sm.stride ] ) ) * 20;
 
 		}
+		// Where an expression moves a point, in metres: what is flat at rest need not be with the eyes shut.
+		const looks = ( mesh.extras?.targetNames ?? [] ).map( ( t, i ) => LOOKS.includes( t ) ? read( p.targets[ i ].POSITION ) : null ).filter( Boolean ), wide = 8 + 3 * looks.length;
+		const all = new Float32Array( n * wide );
+		for ( let i = 0; i < n; i ++ ) { all.set( carry.subarray( i * 8, i * 8 + 8 ), i * wide ); looks.forEach( ( q, j ) => { for ( let k = 0; k < 3; k ++ ) all[ i * wide + 8 + j * 3 + k ] = q.src[ i * q.stride + k ]; } ); }
+		const heed = [ .012, .012, .012, .010, .006, .03, .03, .012 ].map( ( w ) => w * .35 ).concat( Array( 3 * looks.length ).fill( .55 ) );
 		const flat = pos.stride === 3 ? pos.src : Float32Array.from( { length: n * 3 }, ( _, i ) => pos.src[ Math.floor( i / 3 ) * pos.stride + i % 3 ] );
-		const [ res ] = more ? MeshoptSimplifier.simplifyWithAttributes( idx, flat, 3, carry, 8, [ .012, .012, .012, .010, .006, .03, .03, .012 ].map( ( w ) => w * .35 ), null, Math.floor( idx.length / 3 * least ) * 3, error * more, [ 'ErrorAbsolute' ] ) : [ idx ];
+		const [ res ] = more ? MeshoptSimplifier.simplifyWithAttributes( idx, flat, 3, all, wide, heed, null, Math.floor( idx.length / 3 * least ) * 3, error * more, [ 'ErrorAbsolute' ] ) : [ idx ];
 		const map = new Int32Array( n ).fill( - 1 ), used = [];
 		const small = Uint32Array.from( res, ( i ) => map[ i ] < 0 ? ( map[ i ] = used.push( i ) - 1 ) : map[ i ] );
 		before += idx.length / 3; after += small.length / 3;

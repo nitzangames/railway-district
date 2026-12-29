@@ -21,7 +21,9 @@ export const GAME = Object.freeze( {
 	coinHeight: .95, coinReach: 1.05,			// where their middle hangs, and how close the runner has to come
 	coinPoints: 2,
 	giftFrom: 330, giftTo: 520,					// metres from one power-up to the next
-	ahead: 340, behind: 46						// metres of line laid out before the runner, and kept behind them
+	ahead: 340, behind: 46,						// metres of line laid out before the runner, and kept behind them
+	lookBack: 300,								// kept behind them once they are caught: the camera turns round
+	halt: 6, haltBrake: 11						// metres short of somebody who is held at which traffic on their track stops, and how hard it brakes
 } );
 
 /** How a body runs, jumps and falls: the person in the studio. */
@@ -115,6 +117,8 @@ export const S = Object.freeze( Object.fromEntries( STRETCHES.map( ( n, i ) => [
 /** The first OPEN of them are open ground, told apart by what stands beside the line. */
 export const OPEN = 5;
 export const START = Uint8Array.from( [ 'mill', 'kestrel', 'sheds', 'halt', 'gate_in', 'cutting', 'gate_out', 'viaduct', 'mill', 'kestrel', 'sheds', 'gate_in', 'tunnel', 'gate_out' ], ( n ) => S[ n ] );
+/** What lies before the first stretch, nearest first: only ever seen by somebody who looks back. Closed off by a tunnel. */
+export const BEFORE = Uint8Array.from( [ 'viaduct', 'gate_out', 'tunnel' ], ( n ) => S[ n ] );
 /** How many stretches stand at once, none of which may be the same. */
 export const APART = 6;
 /** Where bridges cross, in metres into a stretch: room above the rails between them is less. to 0: none. And how far a tunnel reaches. */
@@ -144,6 +148,7 @@ export function validate() {
 	need( GAME.giftTo > GAME.giftFrom, 'power-ups' );
 	for ( const l of BODY_LEGS ) need( l.step === LEGS.step && l.gravity > 0 && l.jumpHeight > 0, 'legs' );
 	need( CHASE.start < GAME.unsteady - .6, 'the watchman at the start' );
+	need( [ ...BEFORE ].reverse().concat( [ ...START ] ).every( ( k, i, a ) => ! a.slice( Math.max( 0, i - APART + 1 ), i ).includes( k ) ), 'what lies before the start repeats too soon' );
 	need( OPEN < APART + OPEN && START.length > APART && START.every( ( k, i ) => ! START.subarray( Math.max( 0, i - APART + 1 ), i ).includes( k ) ), 'the first stretches repeat too soon' );
 	for ( const k of [ 'things', 'coins', 'events', 'cues', 'ways', 'stretches' ] ) need( power2( MAX[ k ] ), `MAX.${k} is no power of two` );
 	if ( bad.length ) throw new Error( 'balance: ' + [ ...new Set( bad ) ].join( '; ' ) );
