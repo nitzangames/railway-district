@@ -1,4 +1,5 @@
 // Board: what is written over the picture. Plain page elements; text is only touched when it changes.
+import { PHONE } from '../phone.js';
 import { POWERS, POWER_TIME } from '../sim/balance.js';
 
 const make = ( cls, html = '' ) => { const e = document.createElement( 'div' ); e.className = cls; e.innerHTML = html; return e; };
@@ -10,7 +11,9 @@ const ICONS = {
 };
 /** Seconds before the end from which a timer warns. */
 const WARN = 2;
-const KEYS = '<dl><div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>change track</dd></div><div><dt><kbd>↑</kbd> or <kbd>Space</kbd></dt><dd>jump, vault; run up the ramps onto the trains</dd></div><div><dt><kbd>↓</kbd></dt><dd>slide; in the air, down at once</dd></div><div><dt><kbd>Esc</kbd></dt><dd>pause</dd></div><div><dt><kbd>M</kbd></dt><dd>sound on or off</dd></div></dl>';
+/** How to play, with a keyboard and with a finger. */
+const KEYS = PHONE ? '<dl><div><dt>Swipe <kbd>←</kbd><kbd>→</kbd></dt><dd>change track</dd></div><div><dt>Swipe <kbd>↑</kbd></dt><dd>jump, vault; run up the ramps onto the trains</dd></div><div><dt>Swipe <kbd>↓</kbd></dt><dd>slide; in the air, down at once</dd></div></dl>' : '<dl><div><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>change track</dd></div><div><dt><kbd>↑</kbd> or <kbd>Space</kbd></dt><dd>jump, vault; run up the ramps onto the trains</dd></div><div><dt><kbd>↓</kbd></dt><dd>slide; in the air, down at once</dd></div><div><dt><kbd>Esc</kbd></dt><dd>pause</dd></div><div><dt><kbd>M</kbd></dt><dd>sound on or off</dd></div></dl>';
+const GO = PHONE ? 'Tap' : 'Press <kbd>Space</kbd>';
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.2h3.6L12.4 5v14l-4.8-4.2H4z" fill="currentColor"/><path class="waves" d="M15.4 9a4.4 4.4 0 0 1 0 6M17.8 6.6a7.8 7.8 0 0 1 0 10.8"/><path class="cross" d="M15.6 9.6l4.8 4.8M20.4 9.6l-4.8 4.8"/></svg>';
 
 export function createHud() {
@@ -19,7 +22,14 @@ export function createHud() {
 	speaker.className = 'speaker';
 	speaker.type = 'button';
 	speaker.innerHTML = SPEAKER;
-	root.append( top, powers, note, panel, board, speaker );
+	// (A keyboard has Escape for this.)
+	const pause = document.createElement( 'button' );
+	pause.className = 'halt';
+	pause.type = 'button';
+	pause.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3.2"/></svg>';
+	pause.setAttribute( 'aria-label', 'Pause' );
+	if ( PHONE ) root.classList.add( 'touch' );
+	root.append( top, powers, note, panel, board, speaker, ...( PHONE ? [ pause ] : [] ) );
 	document.body.append( root );
 	const score = top.querySelector( '.score b' ), times = top.querySelector( '.times' ), coins = top.querySelector( '.coins b' ), purse = top.querySelector( '.coins' ), dials = [ ...powers.children ], rings = dials.map( ( e ) => e.querySelector( '.left' ) );
 	/** What is written there now. */
@@ -33,9 +43,9 @@ export function createHud() {
 			if ( m === mode ) return;
 			mode = m;
 			root.dataset.mode = m;
-			if ( m === 'title' ) panel.innerHTML = `<h1>Railway District</h1><p class="go">Press <kbd>Space</kbd> to run</p>${KEYS}${d.best ? `<p class="best">Best run <b>${d.best.toLocaleString( 'en' )}</b> points${d.purse ? `, ${d.purse.toLocaleString( 'en' )} coins in all` : ''}</p>` : ''}`;
-			if ( m === 'pause' ) panel.innerHTML = `<h2>Paused</h2><p class="go">Press <kbd>Space</kbd> to carry on</p>${KEYS}`;
-			if ( m === 'over' ) panel.innerHTML = `<h2>${d.caught ? ( d.record ? 'Caught, but your best run yet' : 'Caught' ) : d.record ? 'Your best run yet' : 'End of the line'}</h2><p class="sum"><b>${d.score.toLocaleString( 'en' )}</b> points</p><table><tr><td>Coins</td><td>${d.coins.toLocaleString( 'en' )}</td></tr><tr><td>Distance</td><td>${d.distance.toLocaleString( 'en' )} m</td></tr><tr><td>Best run</td><td>${d.best.toLocaleString( 'en' )} points</td></tr><tr><td>Coins in all</td><td>${d.purse.toLocaleString( 'en' )}</td></tr></table><p class="go">Press <kbd>Space</kbd> to run again</p>`;
+			if ( m === 'title' ) panel.innerHTML = `<h1>Railway District</h1><p class="go">${GO} to run</p>${KEYS}${d.best ? `<p class="best">Best run <b>${d.best.toLocaleString( 'en' )}</b> points${d.purse ? `, ${d.purse.toLocaleString( 'en' )} coins in all` : ''}</p>` : ''}`;
+			if ( m === 'pause' ) panel.innerHTML = `<h2>Paused</h2><p class="go">${GO} to carry on</p>${KEYS}`;
+			if ( m === 'over' ) panel.innerHTML = `<h2>${d.caught ? ( d.record ? 'Caught, but your best run yet' : 'Caught' ) : d.record ? 'Your best run yet' : 'End of the line'}</h2><p class="sum"><b>${d.score.toLocaleString( 'en' )}</b> points</p><table><tr><td>Coins</td><td>${d.coins.toLocaleString( 'en' )}</td></tr><tr><td>Distance</td><td>${d.distance.toLocaleString( 'en' )} m</td></tr><tr><td>Best run</td><td>${d.best.toLocaleString( 'en' )} points</td></tr><tr><td>Coins in all</td><td>${d.purse.toLocaleString( 'en' )}</td></tr></table><p class="go">${GO} to run again</p>`;
 
 		},
 		/**
@@ -64,6 +74,7 @@ export function createHud() {
 
 		},
 		/** The button for the sound, and what it shows. */
+		onPause( f ) { pause.addEventListener( 'click', () => { pause.blur(); f(); } ); },
 		onSound( f ) { speaker.addEventListener( 'click', ( e ) => { f(); if ( e.detail ) speaker.blur(); } ); },
 		sound( on ) { speaker.classList.toggle( 'off', ! on ); speaker.setAttribute( 'aria-pressed', on ); speaker.setAttribute( 'aria-label', 'Sound' ); speaker.title = on ? 'Sound is on (M)' : 'Sound is off (M)'; },
 		/** Text is only made of a number when it is another one than last time. */

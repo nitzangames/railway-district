@@ -3,8 +3,9 @@
 import * as THREE from 'three/webgpu';
 import { equirectUV, positionWorldDirection, texture, uniform, vec3 } from 'three/tsl';
 import { files } from './files.js';
+import { letGo, PHONE, REACH, SCALE } from './phone.js';
 import { createSun } from './render/sun.js';
-import { loadSurface, loadSky, loadMasks } from './render/textures.js';
+import { letGoOfSurface, loadSurface, loadSky, loadMasks } from './render/textures.js';
 import { GIVolume, farSunVisibility, loadRing, loadVolume, placeholderVolume, turned } from './render/gi.js';
 import { createMaterials } from './render/materials.js';
 import { createPipeline } from './render/pipeline.js';
@@ -19,15 +20,17 @@ export const HORIZON = .02;
 export const BACKDROP = .2;
 export const SURFACES = [ 'concrete', 'slab', 'brick', 'rust', 'steel', 'paint', 'wood', 'asphalt', 'ground', 'ballast', 'stone', 'felt' ];
 
+const NO_PHONE = 'This phone or its browser can’t run the game yet. It needs a recent phone with Chrome on Android, or Safari on iOS 26 or later.';
+
 /**
  * names: assets to load. volume: baked light to use, a number for that many stretches of the endless line, or null for open sky. size: () => [ width, height ] of the picture.
- * turnable: the light can be turned round the scene with `turn( radians )`. surfaces: textures beyond the usual ones.
+ * turnable: the light can be turned round the scene with `turn( radians )`. surfaces: textures beyond the usual ones; small: those only seen on small things.
  */
-export async function createEngine( { loading, names, volume = 'gi', size, parent = document.body, turnable = false, features = {}, surfaces: extra = [] } ) {
+export async function createEngine( { loading, names, volume = 'gi', size, parent = document.body, turnable = false, features = {}, surfaces: extra = [], small = [] } ) {
 
 	if ( ! navigator.gpu ) {
 
-		loading.fail( 'This scene needs WebGPU. Please open it in a current version of Chrome or Edge.' );
+		loading.fail( PHONE ? NO_PHONE : 'This scene needs WebGPU. Please open it in a current version of Chrome or Edge.' );
 		throw new Error( 'WebGPU is not available' );
 
 	}
@@ -41,22 +44,28 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	renderer.shadowMap.type = THREE.PCFShadowMap;
 	parent.appendChild( renderer.domElement );
 	await renderer.init();
-	files.device( renderer.backend.device );
-	const lacks = ! renderer.backend.isWebGPUBackend ? 'WebGPU did not start' : ! renderer.hasFeature( 'texture-compression-bc' ) ? 'no block-compressed textures' : null;
+	// (Phones get other textures. What they may lack is the full set of WebGPU: older ones only have a reduced one.)
+	const lacks = ! renderer.backend.isWebGPUBackend ? 'WebGPU did not start' : PHONE ? renderer.backend.compatibilityMode ? 'only compatibility mode' : null : ! renderer.hasFeature( 'texture-compression-bc' ) ? 'no block-compressed textures' : null;
+	if ( ! lacks ) files.device( renderer.backend.device );
 	if ( lacks ) {
 
-		loading.fail( 'This needs a computer with a recent graphics card, and a current version of Chrome or Edge.' );
+		loading.fail( PHONE ? NO_PHONE : 'This needs a computer with a recent graphics card, and a current version of Chrome or Edge.' );
 		throw new Error( lacks );
 
 	}
 	renderer.info.autoReset = false;
+	// Phones take the graphics card away from a page that asks too much of it, or that was in the background for long.
+	const lost = renderer.onDeviceLost;
+	renderer.onDeviceLost = ( info ) => { lost.call( renderer, info ); loading.lost( PHONE ? 'The phone has taken the graphics away, perhaps to save memory. Closing other apps may help. Tap to load the game again.' : 'The connection to the graphics card was lost. Click to load the page again.' ); };
 	const submit = flag( 'freeze', true ) ? createSubmit( renderer ) : { invalidate() {} };
 
 	let got = 0;
 	const wanted = [ ...SURFACES, ...extra ];
 	const count = ( v ) => ( loading.to( .02 + .43 * ++ got / ( wanted.length + 3 + names.length ), 'Loading materials and models' ), v );
+	// Where memory is short, textures go to the graphics card one by one as they arrive, and the page keeps nothing of them.
+	const send = ( s ) => { if ( PHONE ) letGoOfSurface( s, ( t ) => renderer.initTexture( t ) ); return s; };
 	const [ surfaces, sky, masks, baked, assets ] = await Promise.all( [
-		Promise.all( wanted.map( ( s ) => loadSurface( s ).then( count ) ) ).then( a => Object.fromEntries( a.map( s => [ s.name, s ] ) ) ),
+		Promise.all( wanted.map( ( s ) => loadSurface( s, small.includes( s ) ).then( send ).then( count ) ) ).then( a => Object.fromEntries( a.map( s => [ s.name, s ] ) ) ),
 		loadSky().then( count ), loadMasks().then( count ), ( typeof volume === 'number' ? loadRing( volume ) : volume && flag( 'gi', true ) ? loadVolume( volume ) : Promise.resolve( null ) ).then( count ), loadAssets( names, count )
 	] );
 	await loading.to( .5, 'Building the scene' );
@@ -71,7 +80,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	const sun = createSun( new THREE.Color().setRGB( ...sky.meta.sunColor ), 3.1 ), sunDir = new THREE.Vector3( ...sky.meta.sun ).normalize();
 	sun.position.copy( sunDir ).multiplyScalar( 100 );
 	sun.castShadow = true;
-	sun.shadow.mapSize.set( 2048, 2048 );
+	sun.shadow.mapSize.setScalar( + Q.get( 'shadows' ) || ( PHONE ? 1024 : 2048 ) );
 	for ( let i = 0; i < sun.shadow.getViewportCount(); i ++ ) sun.shadow.getCamera( i ).layers.set( SHADOW_LAYER );
 	sun.shadow.camera.far = 110;
 	sun.shadow.bias = - .00012;
@@ -84,12 +93,12 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	const sunPower = uniform( sun.color.clone().multiplyScalar( sun.intensity ) );
 	sun.colorNode = sunPower.mul( farSunVisibility( gi, 88, 104 ) );
 
-	const scale = + Q.get( 'scale' ) || .75;
+	const scale = + Q.get( 'scale' ) || ( PHONE ? SCALE : .75 );
 	const M = createMaterials( surfaces, masks, { gi, sun, mipBias: Q.has( 'mip' ) ? + Q.get( 'mip' ) : Math.log2( scale ) } );
 	const world = createWorld( scene, assets, M.lib );
-	world.reach = + Q.get( 'reach' ) || 1;
+	world.reach = + Q.get( 'reach' ) || ( PHONE ? REACH : 1 );
 
-	const feat = { ...features };
+	const feat = { ...( PHONE ? { ao: false, ssr: false, blur: false, steps: 8 } : {} ), ...features };
 	for ( const k of [ 'ao', 'ssr', 'fog', 'aa', 'bloom', 'dof', 'blur', 'grade', 'upscale', 'sharpen', 'once' ] ) if ( Q.has( k ) ) feat[ k ] = flag( k );
 	if ( Q.has( 'mirror' ) ) feat.mirror = Q.get( 'mirror' ).split( ',' ).map( Number );
 	if ( Q.has( 'view' ) ) feat.view = Q.get( 'view' );
@@ -113,6 +122,17 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 			// The images of the new size appear in the course of a frame, some of them a frame later.
 			if ( resized ) resized --, pipe.renew();
 			pipe.render( time, dt );
+
+		},
+
+		/** Everything is on the graphics card: let go of the page's own copies, if memory is short. Returns how many bytes that was. */
+		lighten() {
+
+			if ( ! PHONE || ! flag( 'lighten', true ) ) return 0;
+			const drawn = new Set(), sent = renderer._attributes, [ VERTEX, INDEX ] = [ 1, 2 ];
+			scene.traverse( ( o ) => { if ( o.isMesh ) drawn.add( o.geometry ); } );
+			for ( const w of engine.worlds ) w.shadowGeo = {};
+			return letGo( drawn, Object.values( assets ).flatMap( ( l ) => [ ...l.flat(), ...( l.far ?? [] ) ] ).map( ( p ) => p.geometry ), ( a, index ) => sent.update( a, index ? INDEX : VERTEX ) );
 
 		},
 

@@ -7,6 +7,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { files } from '../files.js';
+import { PHONE } from '../phone.js';
 import { DISSOLVE, LEAVES } from './layout.js';
 
 export const CHUNK = 12;
@@ -23,7 +24,7 @@ const shadowMaterial = new THREE.MeshBasicNodeMaterial( { side: THREE.DoubleSide
 
 function shadowGeometry( lods, materials ) {
 
-	const parts = lods[ Math.min( 1, lods.length - 1 ) ].filter( ( p ) => ! materials[ p.material ]?.userData.noShadow );
+	const parts = ( lods.far ?? lods[ Math.min( 1, lods.length - 1 ) ] ).filter( ( p ) => ! materials[ p.material ]?.userData.noShadow );
 	let nv = 0, ni = 0;
 	for ( const { geometry: g } of parts ) nv += g.attributes.position.count, ni += g.index.count;
 	const pos = new Float32Array( nv * 3 ), idx = new Uint32Array( ni );
@@ -179,16 +180,18 @@ export async function loadAssets( names, onLoaded = () => {} ) {
 	const out = {};
 	await Promise.all( names.map( async ( n ) => {
 
-		const g = await files.model( `mesh/${n}.glb` ).then( ( b ) => loader.parseAsync( b, '' ) ).catch( ( e ) => { throw new Error( `the model "${n}" did not load. ${files.advice( '.\\assets' )} (${e.message})` ); } );
+		const g = await files.model( `${PHONE ? 'phone' : 'mesh'}/${n}.glb` ).then( ( b ) => loader.parseAsync( b, '' ) ).catch( ( e ) => { throw new Error( `the model "${n}" did not load. ${files.advice( '.\\assets' )} (${e.message})` ); } );
 		const lods = Object.assign( [], { distances: g.scene.userData.lods } );	// given for detail levels that were derived for them
 		for ( const node of g.scene.children.length === 1 && ! /^LOD/.test( g.scene.children[ 0 ].name ) ? g.scene.children[ 0 ].children : g.scene.children ) {
 
 			const i = parseInt( node.name.slice( 3 ) );
 			const meshes = [];
 			node.traverse( ( o ) => o.isMesh && meshes.push( { geometry: o.geometry, material: o.material.name } ) );
-			lods[ i ] = meshes;
+			if ( node.name === 'FAR' ) lods.far = meshes; else lods[ i ] = meshes;
 
 		}
+		// Models for phones (tools/phone-models.mjs) have no finest level if they have others, but one for shadows and the distance.
+		lods[ 0 ] ??= lods[ 1 ];
 		out[ n ] = lods;
 		onLoaded();
 
@@ -486,7 +489,7 @@ function mergedCopy( world, layout, lodTable, far, code, moving ) {
 		if ( ! lods[ level ] ) continue;
 		_e.set( it.r?.[ 0 ] || 0, it.r?.[ 1 ] || 0, it.r?.[ 2 ] || 0, 'YXZ' );
 		const k = it.k ?? 1, matrix = new THREE.Matrix4().compose( _p.fromArray( it.p ), _q.setFromEuler( _e ), Array.isArray( k ) ? _s.fromArray( k ) : _s.setScalar( k ) );
-		lods[ level ].forEach( ( { geometry, material }, i ) => {
+		( lods.far ?? lods[ level ] ).forEach( ( { geometry, material }, i ) => {
 
 			// What takes its pattern from the object's own coordinates has to keep them, and what is large and frequent is better repeated than copied.
 			const m = world.materials[ material ], keep = m?.userData.ownSpace || m?.transparent || geometry.index.count > 24000, to = keep ? own : by, key = keep ? `${it.a}|${level}|${i}` : material;

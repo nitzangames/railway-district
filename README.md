@@ -101,6 +101,15 @@ what a mood is made of and how a shout moves the mouth, `faceLogic.js` picks moo
 `node tools/check-motion.mjs [--name=courier]` tests all movement by the numbers: sliding or floating feet, joint limits, jumps between poses,
 the vaulting hand. `node tools/film.mjs --speed=5.6 --do="1:jump()" --from=1 --to=1.8 --n=8 side` saves a strip of frames.
 
+## On a phone
+
+The same page runs on phones and tablets, best held upright: tap to start, swipe left or right to change track, up to jump, down to slide.
+It needs WebGPU: Chrome on a recent Android phone, or Safari on iOS 26. `src/phone.js` decides what a phone is and holds every number that differs:
+textures of half the size, models with fewer triangles and without their finest level, smaller shadow maps, no ambient occlusion pass, mirroring or
+motion blur, and a picture of at most 900,000 pixels that gets smaller if the phone is still too slow. Everything on the graphics card is dropped from the page.
+`?phone=1` shows that version on a computer, `?phone=0` the full one on a phone. Browsers offer WebGPU only over HTTPS or on `localhost`, so a phone
+cannot open the address of `npm run dev` in the local network; use a published copy, or `adb reverse tcp:5199 tcp:5199` with a cable.
+
 ## Rebuild the assets
 
 `npm run setup` makes everything that is generated, in `public/gen`. These are the single steps, for working on something.
@@ -114,6 +123,8 @@ the vaulting hand. `node tools/film.mjs --speed=5.6 --do="1:jump()" --from=1 --t
 | Every asset that is out of date | `.\assets` (all 138 take about 2 minutes on an i7-7700K) |
 | Some of them | `.\assets hopper pipes_* family:street --force` |
 | A variation of your own; reload the inspection page to see it, delete `public/gen/mesh/my_hopper.*` to drop it | `.\assets my_hopper=hopper_wagon load=empty "owner=NORTH QUARRY"` |
+| Models for phones, about 5 seconds; `.\assets` does it too | `node tools/phone-models.mjs` |
+| The people as the game and as phones use them, after changing `tools/lighter.mjs` | `node tools/lighter.mjs runner watchman` |
 | Assets, then the light of the scene and of the nine stretches of the line | `sh tools/gen/scene.sh` |
 | The light of the scene and of some stretches (about 10 s each) | `SKIP_ASSETS=1 SEGMENTS=".6 mill halt" sh tools/gen/scene.sh` |
 | Light only (about 2 minutes on an RTX 3060 Ti; needs NVIDIA driver 580 or newer, otherwise about 3 minutes on the processor) | `SKIP_ASSETS=1 sh tools/gen/scene.sh` |

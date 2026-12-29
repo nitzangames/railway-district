@@ -1,6 +1,7 @@
 // The Game: owns Balance (sim/balance.js), GameData and MetaData, and runs the one loop: read input, let the rules work on the data, show the data.
 import { createLoading } from '../loading.js';
 import { createEngine, Q } from '../engine.js';
+import { PHONE } from '../phone.js';
 import { PICKUP_SURFACES } from '../render/materials.js';
 import { SLOTS, updateLine } from '../world/line.js';
 import { everyLevel } from '../world/world.js';
@@ -21,7 +22,7 @@ const auto = Q.has( 'auto' ), fixed = Q.has( 'w' ), loading = createLoading( ! a
 const fit = createFit( () => engine.resize() );
 const sounds = ! auto || Q.has( 'sound' ) ? fetchSounds() : null;
 const [ engine, runner, watchman ] = await Promise.all( [
-	createEngine( { loading, names: BOARD_ASSETS, volume: SLOTS, surfaces: [ ...new Set( [ ...PERSON_SURFACES, ...PICKUP_SURFACES ] ) ], features: { haze: [ 140, 285 ], air: Q.get( 'dust' ) !== '0' }, size: () => fixed ? [ + Q.get( 'w' ), + Q.get( 'h' ) ] : fit.size() } ),
+	createEngine( { loading, names: BOARD_ASSETS, volume: SLOTS, surfaces: [ ...new Set( [ ...PERSON_SURFACES, ...PICKUP_SURFACES ] ) ], small: PERSON_SURFACES, features: { haze: [ 140, 285 ], air: Q.get( 'dust' ) !== '0' }, size: () => fixed ? [ + Q.get( 'w' ), + Q.get( 'h' ) ] : fit.size() } ),
 	loadPerson( Q.get( 'person' ) || undefined, ! Q.has( 'full' ) ),
 	loadPerson( 'watchman', ! Q.has( 'full' ) )
 ] );
@@ -95,7 +96,8 @@ function go() {
 
 	if ( paused ) { paused = false; sleepSound( sound, false ); hud.show( 'play' ); return true; }
 	if ( gd.state === STATE.READY ) { unasked(); startRun( gd ); hud.show( 'play' ); return true; }
-	if ( gd.state === STATE.OVER ) { if ( over > .8 ) { finish(); unasked(); reset(); startRun( gd ); cam.mix = .55; hud.show( 'play' ); } return true; }
+	// (Somebody who swipes for their life has to see first that it is over.)
+	if ( gd.state === STATE.OVER ) { if ( PHONE ? kept && over > ( gd.caught ? 3 : 2.3 ) : over > .8 ) { finish(); unasked(); reset(); startRun( gd ); cam.mix = .55; hud.show( 'play' ); } return true; }
 	return false;
 
 }
@@ -165,6 +167,7 @@ showAll( board, true );
 await pipe.compile( ( share ) => loading.to( .5 + .46 * share, null, .6 ), everyLevel( world ) );
 engine.worlds = [ world ];
 showAll( board, false );
+engine.lighten();
 reset();
 if ( sounds ) giveSounds( sound, await sounds );
 if ( ! auto ) readySound( sound, document.hidden );
@@ -179,9 +182,10 @@ engine.before.push( ( dt ) => { if ( auto ) step( dt ); } );
 if ( ! auto ) {
 
 	const input = createInput(), wake = () => wakeSound( sound );
-	for ( const e of [ 'keydown', 'pointerdown', 'pointerup' ] ) addEventListener( e, wake, true );
+	for ( const e of [ 'keydown', 'pointerdown', 'pointerup', 'touchend', 'click' ] ) addEventListener( e, wake, true );
 	document.addEventListener( 'visibilitychange', () => sleepSound( sound, document.hidden || paused ) );
 	hud.onSound( toggleSound );
+	hud.onPause( pause );
 	hud.sound( md.sound );
 	addEventListener( 'blur', () => { if ( gd.state === STATE.RUN && ! paused ) pause(); } );
 	if ( ! fixed ) addEventListener( 'resize', () => { fit.again(); engine.resize(); } );

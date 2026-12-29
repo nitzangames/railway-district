@@ -2,6 +2,7 @@
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import index from 'virtual:packed-index';
 import { createEncoder } from './bc.js';
+import { PHONE } from '../phone.js';
 
 const LOST = 'Please check your connection and reload the page.';
 let ready, encoder = new Promise( ( r ) => { ready = r; } );
@@ -9,7 +10,7 @@ let ready, encoder = new Promise( ( r ) => { ready = r; } );
 /** Network trouble is common on a download this size, so every file gets a few tries. */
 async function get( path ) {
 
-	const f = index.files[ path ];
+	const f = PHONE && index.phone[ path ] || index.files[ path ];
 	if ( ! f ) throw new Error( `${path} is not part of this build` );
 	for ( let n = 0; ; n ++ ) try {
 
@@ -65,7 +66,7 @@ const UNDO = {
 };
 
 export const files = {
-	device( d ) { ready( createEncoder( d ) ); },
+	device( d ) { ready( createEncoder( d, PHONE ) ); },
 	json: async ( path ) => index.json[ path ],
 	async bytes( path ) {
 
@@ -80,7 +81,7 @@ export const files = {
 
 		const { head, part } = open( await get( `tex/${name}` ) );
 		const pictures = await Promise.all( head.sizes.map( ( n ) => createImageBitmap( new Blob( [ part( n ) ], { type: 'image/webp' } ), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } ) ) );
-		return { meta: head.meta, buffer: await ( await encoder )( pictures, head.meta ) };
+		return { meta: head.meta, buffer: await ( await encoder )( pictures, head.meta ), texels: PHONE };
 
 	},
 	async model( path ) {

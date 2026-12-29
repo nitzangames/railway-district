@@ -56,7 +56,7 @@ function atSceneScale( node, scale ) {
 
 export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale = .75, features = {} } ) {
 
-	const F = { ao: true, ssr: true, fog: true, aa: true, bloom: true, dof: false, blur: true, grade: true, upscale: true, sharpen: true, once: true, mirror: [ .5, .64 ], haze: null, view: null, ...features };
+	const F = { ao: true, ssr: true, fog: true, aa: true, bloom: true, dof: false, blur: true, grade: true, upscale: true, sharpen: true, once: true, mirror: [ .5, .64 ], steps: 14, haze: null, view: null, ...features };
 	const U = {
 		exposure: uniform( 1.0 ), key: 1.6, white: uniform( new THREE.Vector3( .935, .985, 1.10 ) ), fogDensity: uniform( .0015 ), fogHeight: uniform( 14 ), sunScatter: uniform( .34 ), ambScatter: uniform( 1.0 ),
 		sunDir: uniform( sun.position.clone().normalize() ), sunColor: uniform( new THREE.Color().copy( sun.color ).multiplyScalar( sun.intensity ) ),
@@ -69,8 +69,25 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 	pre.name = 'prepass';
 	pre.transparent = false;
 	pre.setResolutionScale( scale );
-	pre.setMRT( mrt( { output: vec4( packNormalToRGB( normalView ), roughness ), velocity: vec4( velocity, velocityViewZ, metalness ) } ) );
+	// Without anything that needs to know the surfaces, movement is all it has to find out besides distance: one image less to write.
+	const plain = ! F.ao && ! F.ssr && ! F.view, motionOut = vec4( velocity, velocityViewZ, metalness );
+	if ( plain ) {
+
+		// The one image takes the other's place and name. Only for an output of that name does three keep track of where everything was a frame ago.
+		const image = pre.renderTarget.texture;
+		image.name = 'velocity';
+		pre._textures.velocity = image;
+
+	}
+	pre.setMRT( mrt( plain ? { velocity: motionOut } : { output: vec4( packNormalToRGB( normalView ), roughness ), velocity: motionOut } ) );
 	const preNR = pre.getTextureNode( 'output' ), preDepth = pre.getTextureNode( 'depth' ), preVel = pre.getTextureNode( 'velocity' );
+	if ( plain ) {
+
+		// The sky would paint its colour where movement is expected. It is told by its distance, and the upscaler knows itself how it moves.
+		const draw = pre.updateBefore.bind( pre );
+		pre.updateBefore = ( frame ) => { const sky = scene.backgroundNode; scene.backgroundNode = null; try { draw( frame ); } finally { scene.backgroundNode = sky; } };
+
+	}
 	const nrm = sample( ( q ) => unpackRGBToNormal( preNR.sample( q ).rgb ) );
 	const rgh = sample( ( q ) => preNR.sample( q ).a );
 
@@ -105,7 +122,7 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 	}
 	main.setResolutionScale( scale );
 	let ctx = once ? context( { invariant: true } ) : null;
-	const nodes = {};
+	const nodes = { pre };
 
 	if ( F.ao ) {
 
@@ -205,7 +222,7 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 			const dir = ray.div( dist ).toVar();
 			const isSky = isBackgroundDepth( d ).select( float( 1 ), float( 0 ) ).toVar();
 			const far = min( dist, float( 150 ) ).toVar();
-			const N = 14;
+			const N = F.steps;
 			const jit = fract( interleavedGradientNoise( screenCoordinate.xy ).add( float( frameId.mod( 1024 ) ).mul( .618034 ) ) ).toVar();
 			const mu = dir.dot( U.sunDir ).toVar();
 			const hg = ( g ) => float( ( 1 - g * g ) / ( 4 * Math.PI ) ).div( float( 1 + g * g ).sub( mu.mul( 2 * g ) ).pow( 1.5 ) );

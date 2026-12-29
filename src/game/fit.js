@@ -1,4 +1,5 @@
 // Picture size for slower graphics cards: when frames keep coming late, the scene is drawn smaller and stretched to the window.
+import { PHONE, PIXELS } from '../phone.js';
 const MOST = 2560 * 1440, LEAST = .5, STEP = .8, SLOW = 1 / 38, REST = .5, WATCH = 1.6;
 
 /** resize: called when size() has changed. */
@@ -10,7 +11,8 @@ export function createFit( resize ) {
 		get share() { return share; },
 		size() {
 
-			const k = share * Math.min( 1, Math.sqrt( MOST / ( innerWidth * innerHeight ) ) );
+			// A phone's screen has several real pixels to one of the page's, and is held close: it gets as many as it can take.
+			const k = share * Math.min( PHONE ? devicePixelRatio : 1, Math.sqrt( ( PHONE ? PIXELS : MOST ) / ( innerWidth * innerHeight ) ) );
 			return [ innerWidth, innerHeight ].map( ( v ) => Math.max( 64, Math.round( v * k ) ) );
 
 		},

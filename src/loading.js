@@ -8,7 +8,7 @@ export function createLoading( enabled ) {
 	if ( ! enabled || ! root ) {
 
 		root?.remove();
-		return { to: async () => {}, done() {}, fail() {} };
+		return { to: async () => {}, done() {}, fail() {}, lost() {} };
 
 	}
 	const bar = root.querySelector( '[role=progressbar]' ), fill = bar.firstElementChild, rail = fill.firstElementChild, text = root.querySelector( 'p' );
@@ -25,6 +25,17 @@ export function createLoading( enabled ) {
 	addEventListener( 'unhandledrejection', ( e ) => fail( `The scene could not start: ${e.reason?.message ?? e.reason}` ) );
 	return {
 		fail,
+		/** The picture is gone for good, perhaps long after the start: say so, and load again at a touch or a click. */
+		lost( message ) {
+
+			fail( message );
+			root.classList.remove( 'gone' );
+			root.classList.add( 'failed' );
+			text.textContent = message;
+			document.body.append( root );
+			root.addEventListener( 'click', () => location.reload() );
+
+		},
 		/** Move to a share of the whole (0..1) within some seconds. Resolves once the browser has drawn it. */
 		to( share, label, seconds = .25 ) {
 
@@ -47,7 +58,7 @@ export function createLoading( enabled ) {
 			if ( over ) return;
 			over = true;
 			root.classList.add( 'gone' );
-			setTimeout( () => root.remove(), 900 );
+			setTimeout( () => root.classList.contains( 'gone' ) && root.remove(), 900 );
 
 		}
 	};

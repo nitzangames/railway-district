@@ -1,8 +1,10 @@
 // Loads tool-time textures: BC7 colour+height, BC5 normal XY, BC5 roughness+occlusion, each with a full mip chain.
 import * as THREE from 'three/webgpu';
 import { files } from '../files.js';
+import { HALVED, HALVED_SMALL, PHONE } from '../phone.js';
 
-function compressed( buffer, offset, meta, format, srgb ) {
+/** leave: how many of the largest sizes to leave out. */
+function compressed( buffer, offset, meta, format, srgb, leave = 0 ) {
 
 	const mips = [];
 	let size = meta.size;
@@ -14,29 +16,65 @@ function compressed( buffer, offset, meta, format, srgb ) {
 		size >>= 1;
 
 	}
+	mips.splice( 0, leave );
+	return tiled( new THREE.CompressedTexture( mips, mips[ 0 ].width, mips[ 0 ].width, format ), srgb );
 
-	const t = new THREE.CompressedTexture( mips, meta.size, meta.size, format );
+}
+
+/** Four bytes per texel, for phones, which have other block formats than computers. */
+function plainTexels( buffer, offset, meta, srgb ) {
+
+	const mips = [];
+	for ( let i = 0, size = meta.size; i < meta.mips; i ++, size >>= 1 ) {
+
+		mips.push( { data: new Uint8Array( buffer, offset, size * size * 4 ), width: size, height: size } );
+		offset += size * size * 4;
+
+	}
+	const t = new THREE.DataTexture( mips[ 0 ].data, meta.size, meta.size, THREE.RGBAFormat );
+	t.mipmaps = mips;
+	return tiled( t, srgb );
+
+}
+
+function tiled( t, srgb ) {
+
 	t.wrapS = t.wrapT = THREE.RepeatWrapping;
 	t.minFilter = THREE.LinearMipmapLinearFilter;
 	t.magFilter = THREE.LinearFilter;
-	t.anisotropy = 16;
+	t.anisotropy = PHONE ? 4 : 16;
 	t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
 	t.needsUpdate = true;
 	return t;
 
 }
 
-export async function loadSurface( name ) {
+/** small: it is only ever seen on small things. rough is null if normal has roughness and occlusion in its third and fourth channel. */
+export async function loadSurface( name, small = false ) {
 
-	const { meta, buffer } = await files.surface( name );
-	const { c, n, r } = meta.chunks;
+	const { meta, buffer, texels } = await files.surface( name, PHONE );
+	const { c, n, r } = meta.chunks, { metres } = meta, leave = PHONE ? small ? HALVED_SMALL : HALVED : 0;
+	if ( texels ) return { name, metres, color: plainTexels( buffer, c, meta, true ), normal: plainTexels( buffer, n, meta, false ), rough: null };
 	return {
-		name,
-		metres: meta.metres,
-		color: compressed( buffer, c, meta, THREE.RGBA_BPTC_Format, true ),
-		normal: compressed( buffer, n, meta, THREE.RED_GREEN_RGTC2_Format, false ),
-		rough: compressed( buffer, r, meta, THREE.RED_GREEN_RGTC2_Format, false )
+		name, metres,
+		color: compressed( buffer, c, meta, THREE.RGBA_BPTC_Format, true, leave ),
+		normal: compressed( buffer, n, meta, THREE.RED_GREEN_RGTC2_Format, false, leave ),
+		rough: compressed( buffer, r, meta, THREE.RED_GREEN_RGTC2_Format, false, leave )
 	};
+
+}
+
+/** Put a surface on the graphics card and drop the page's own copy. */
+export function letGoOfSurface( s, send ) {
+
+	for ( const t of [ s.color, s.normal, s.rough ] ) {
+
+		if ( ! t ) continue;
+		send( t );
+		for ( const m of t.mipmaps ) m.data = null;
+		if ( t.isDataTexture ) t.image.data = null;
+
+	}
 
 }
 

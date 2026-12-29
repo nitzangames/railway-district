@@ -18,7 +18,7 @@ import { feel, speak } from '../character/faceLogic.js';
 import { MOOD, SAY } from '../character/moods.js';
 
 export const BOARD_ASSETS = [ ...new Set( [ ...SEGMENT_ASSETS, ...THING_ASSETS, ...GEAR_ASSETS, ...DUST_ASSETS, 'coin' ] ) ];
-const SILENT = { show() {}, numbers() {}, say() {}, powers() {}, board() {}, sound() {}, onSound() {} };
+const SILENT = { show() {}, numbers() {}, say() {}, powers() {}, board() {}, sound() {}, onSound() {}, onPause() {} };
 
 /** runner, watchman: loaded people. words: with writing over the picture. */
 export function createBoard( engine, gd, runner, watchman, words ) {

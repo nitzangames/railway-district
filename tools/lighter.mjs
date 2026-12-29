@@ -1,16 +1,19 @@
-// A person with fewer triangles for play, where they are never closer than three metres: public/gen/human/play/<name>.glb. node tools/lighter.mjs runner watchman
+// A person with fewer triangles for play, where they are never closer than three metres: public/gen/human/play/<name>.glb,
+// and one with fewer still for phones: public/gen/human/phone/<name>.glb. node tools/lighter.mjs runner watchman
 // Points are only left out, never moved, so weights, fold shapes and patterns stay as they were built. --error: millimetres the surface may be off.
 import fs from 'node:fs';
 import { MeshoptSimplifier } from 'meshoptimizer';
 
 const args = process.argv.slice( 2 ), names = args.filter( ( a ) => ! a.startsWith( '--' ) ), opt = Object.fromEntries( args.filter( ( a ) => a.startsWith( '--' ) ).map( ( a ) => { const [ k, v = true ] = a.slice( 2 ).split( '=' ); return [ k, v ]; } ) );
-const DIR = 'public/gen/human', error = + ( opt.error || 1.3 ) / 1000, SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, TYPES = { 5121: Uint8Array, 5122: Int16Array, 5125: Uint32Array, 5126: Float32Array };
+/** For whom, how many metres the surface may be off, and what share of the KEEP below is enough. */
+const KINDS = [ [ 'play', + ( opt.error || 1.3 ) / 1000, 1 ], [ 'phone', .003, .45 ] ];
+const DIR = 'public/gen/human', SIZE = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 }, TYPES = { 5121: Uint8Array, 5122: Int16Array, 5125: Uint32Array, 5126: Float32Array };
 /** Share of the triangles to keep at least, and how much more the surface may be off. Faces and hands are what one looks at. */
 const KEEP = { skin: [ .40, .25 ], face: [ .30, .22 ], mouth: [ .30, .35 ], eye: [ .25, .5 ], hair: [ 1, 0 ], label: [ 1, 0 ], lens: [ 1, 0 ], helmet: [ .20, .5 ] };
 const LOOKS = [ 'half', 'shut', 'open', 'wide', 'smile', 'round', 'knit' ];
 await MeshoptSimplifier.ready;
-fs.mkdirSync( `${DIR}/play`, { recursive: true } );
-for ( const name of names ) {
+for ( const [ to ] of KINDS ) fs.mkdirSync( `${DIR}/${to}`, { recursive: true } );
+for ( const name of names ) for ( const [ to, error, share ] of KINDS ) {
 
 	const file = fs.readFileSync( `${DIR}/${name}.glb` ), J = file.readUInt32LE( 12 ), g = JSON.parse( file.toString( 'utf8', 20, 20 + J ) ), bin = file.subarray( 28 + J ), out = [], views = [], report = [];
 	let at = 0, before = 0, after = 0;
@@ -43,7 +46,7 @@ for ( const name of names ) {
 		for ( let i = 0; i < n; i ++ ) { all.set( carry.subarray( i * 8, i * 8 + 8 ), i * wide ); looks.forEach( ( q, j ) => { for ( let k = 0; k < 3; k ++ ) all[ i * wide + 8 + j * 3 + k ] = q.src[ i * q.stride + k ]; } ); }
 		const heed = [ .012, .012, .012, .010, .006, .03, .03, .012 ].map( ( w ) => w * .35 ).concat( Array( 3 * looks.length ).fill( .55 ) );
 		const flat = pos.stride === 3 ? pos.src : Float32Array.from( { length: n * 3 }, ( _, i ) => pos.src[ Math.floor( i / 3 ) * pos.stride + i % 3 ] );
-		const [ res ] = more ? MeshoptSimplifier.simplifyWithAttributes( idx, flat, 3, all, wide, heed, null, Math.floor( idx.length / 3 * least ) * 3, error * more, [ 'ErrorAbsolute' ] ) : [ idx ];
+		const [ res ] = more ? MeshoptSimplifier.simplifyWithAttributes( idx, flat, 3, all, wide, heed, null, Math.floor( idx.length / 3 * least * share ) * 3, error * more, [ 'ErrorAbsolute' ] ) : [ idx ];
 		const map = new Int32Array( n ).fill( - 1 ), used = [];
 		const small = Uint32Array.from( res, ( i ) => map[ i ] < 0 ? ( map[ i ] = used.push( i ) - 1 ) : map[ i ] );
 		before += idx.length / 3; after += small.length / 3;
@@ -65,7 +68,7 @@ for ( const name of names ) {
 	const head = Buffer.alloc( 20 ), mid = Buffer.alloc( 8 );
 	head.write( 'glTF' ); head.writeUInt32LE( 2, 4 ); head.writeUInt32LE( 28 + j.length + at, 8 ); head.writeUInt32LE( j.length, 12 ); head.write( 'JSON', 16 );
 	mid.writeUInt32LE( at, 0 ); mid.write( 'BIN\0', 4 );
-	fs.writeFileSync( `${DIR}/play/${name}.glb`, Buffer.concat( [ head, j, mid, ...out ] ) );
-	console.log( `LIGHTER ${name}: ${before} > ${after} triangles, ${( file.length / 1e6 ).toFixed( 1 )} > ${( ( 28 + j.length + at ) / 1e6 ).toFixed( 1 )} MB${opt.verbose ? '\n  ' + report.join( ', ' ) : ''}` );
+	fs.writeFileSync( `${DIR}/${to}/${name}.glb`, Buffer.concat( [ head, j, mid, ...out ] ) );
+	console.log( `LIGHTER ${name} for ${to}: ${before} > ${after} triangles, ${( file.length / 1e6 ).toFixed( 1 )} > ${( ( 28 + j.length + at ) / 1e6 ).toFixed( 1 )} MB${opt.verbose ? '\n  ' + report.join( ', ' ) : ''}` );
 
 }

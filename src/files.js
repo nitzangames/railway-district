@@ -5,7 +5,7 @@ const plain = {
 	device() {},
 	json: ( path ) => fetch( `gen/${path}` ).then( ( r ) => r.json() ),
 	bytes: ( path ) => fetch( `gen/${path}` ).then( ( r ) => r.arrayBuffer() ),
-	/** A texture set: { meta, buffer }. */
+	/** A texture set: { meta, buffer }, and texels: true if it is not block-compressed (phones, packed files only). */
 	surface: ( name ) => Promise.all( [ plain.json( `tex/${name}.json` ), plain.bytes( `tex/${name}.bin` ) ] ).then( ( [ meta, buffer ] ) => ( { meta, buffer } ) ),
 	/** A GLB file. */
 	model: async ( path ) => {

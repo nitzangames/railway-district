@@ -54,8 +54,8 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 	const surf = ( name, st, k = 1, soften = 0 ) => {
 
 		const s = S[ name ], q = st.mul( k / s.metres ), look = soften ? ( map, at ) => textureNode( map, at ).bias( mipBias + soften ) : texture;
-		const c = look( s.color, q ), n = look( s.normal, q ).rg.mul( 2 ).sub( 1 ), r = look( s.rough, q );
-		return { c: c.rgb, h: c.a, n, r: r.r, ao: r.g };
+		const c = look( s.color, q ), nr = look( s.normal, q ), n = nr.rg.mul( 2 ).sub( 1 ), r = s.rough ? look( s.rough, q ) : nr.ba;
+		return { c: c.rgb, h: c.a, n, r: r.x, ao: r.y };
 
 	};
 

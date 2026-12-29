@@ -2,6 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { files } from '../files.js';
+import { PHONE } from '../phone.js';
 import { SHADOW_LAYER } from '../world/world.js';
 import { allocateMotion } from './motionData.js';
 import { resetMotion, updateMotion } from './motionLogic.js';
@@ -38,7 +39,7 @@ class RigSkeleton extends THREE.Skeleton {
 /** light: with fewer triangles, for play (tools/lighter.mjs). */
 export async function loadPerson( name = 'runner', light = false ) {
 
-	const g = await files.model( `human/${light ? 'play/' : ''}${name}.glb` ).then( ( b ) => new GLTFLoader().parseAsync( b, '' ) ).catch( ( e ) => { throw new Error( `the person "${name}" did not load. ${files.advice( '.\\person' )} (${e.message})` ); } );
+	const g = await files.model( `human/${light ? PHONE ? 'phone/' : 'play/' : ''}${name}.glb` ).then( ( b ) => new GLTFLoader().parseAsync( b, '' ) ).catch( ( e ) => { throw new Error( `the person "${name}" did not load. ${files.advice( '.\\person' )} (${e.message})` ); } );
 	const parts = [];
 	g.scene.traverse( ( o ) => o.isMesh && parts.push( o ) );
 	return { name, data: g.scene.userData, parts };

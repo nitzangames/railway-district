@@ -1,6 +1,6 @@
 // Makes the small files of the published build out of public/gen. node tools/web/pack.mjs [--quality=88]
 // Models: rounded to fractions of a millimetre and packed with meshoptimizer. Textures: ordinary pictures of the full-size recipe, turned
-// into block compression on the visitor's graphics card (src/packed/bc.js). Result: .web/public/gen + .web/index.json. Next: node tools/web/build.mjs.
+// into block compression on the visitor's graphics card (src/packed/bc.js). Phones get smaller ones of their own (src/phone.js). Result: .web/public/gen + .web/index.json. Next: node tools/web/build.mjs.
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
@@ -23,19 +23,19 @@ await MeshoptEncoder.ready;
 // ---- what the game page loads
 globalThis.location ??= { search: '' };
 const vite = await createServer( { server: { middlewareMode: true, hmr: false, watch: null }, logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] }, appType: 'custom' } );
-const [ seg, things, gear, dust, engine, person, mats ] = await Promise.all( [ 'world/segments', 'game/things', 'game/gear', 'game/dust', 'engine', 'character/person', 'render/materials' ].map( ( f ) => vite.ssrLoadModule( `/src/${f}.js` ) ) );
-const models = [ ...new Set( [ ...seg.SEGMENT_ASSETS, ...things.THING_ASSETS, ...gear.GEAR_ASSETS, ...dust.DUST_ASSETS, 'coin' ] ) ].map( ( n ) => `mesh/${n}.glb` ).concat( 'human/play/runner.glb', 'human/play/watchman.glb' );
+const [ seg, things, gear, dust, engine, person, mats, phone ] = await Promise.all( [ 'world/segments', 'game/things', 'game/gear', 'game/dust', 'engine', 'character/person', 'render/materials', 'phone' ].map( ( f ) => vite.ssrLoadModule( `/src/${f}.js` ) ) );
+const models = [ ...new Set( [ ...seg.SEGMENT_ASSETS, ...things.THING_ASSETS, ...gear.GEAR_ASSETS, ...dust.DUST_ASSETS, 'coin' ] ) ].map( ( n ) => `mesh/${n}.glb` ).concat( 'human/play/runner.glb', 'human/play/watchman.glb' ).flatMap( ( k ) => [ k, k.replace( /^mesh|play/, 'phone' ) ] );
 const surfaces = [ ...new Set( [ ...engine.SURFACES, ...person.PERSON_SURFACES, ...mats.PICKUP_SURFACES ] ) ];
 await vite.close();
 
-const index = { files: {}, json: {} }, was = {}, now = {};
+const index = { files: {}, phone: {}, json: {} }, was = {}, now = {};		// phone: textures they load instead
 const json = ( p ) => JSON.parse( fs.readFileSync( `${GEN}/${p}`, 'utf8' ) );
-function write( kind, key, data, before ) {
+function write( kind, key, data, before, to = index.files ) {
 
 	// Named after the content, so a cache can never mix two versions.
 	const name = `${path.basename( key ).replace( /\..*/, '' )}-${createHash( 'sha256' ).update( data ).digest( 'hex' ).slice( 0, 10 )}.bin`;
 	fs.writeFileSync( `${OUT}/${name}`, data );
-	index.files[ key ] = name;
+	to[ key ] = name;
 	was[ kind ] = ( was[ kind ] ?? 0 ) + before;
 	now[ kind ] = ( now[ kind ] ?? 0 ) + data.length;
 
@@ -121,7 +121,7 @@ async function model( key ) {
 	if ( views.length !== gltf.bufferViews.length || views.includes( undefined ) ) throw new Error( `${key}: some data is not used by any mesh` );
 	gltf.bufferViews = views;
 	gltf.buffers = [ { byteLength: at } ];
-	write( 'models', key, await deflate( container( { gltf, parts }, store ), { level: 9 } ), file.length );
+	write( key.includes( 'phone' ) ? 'models for phones' : 'models', key, await deflate( container( { gltf, parts }, store ), { level: 9 } ), file.length );
 
 }
 
@@ -149,6 +149,33 @@ async function texture( name ) {
 	write( 'textures', `tex/${name}`, container( { meta, sizes: parts.map( ( p ) => p.length ) }, parts ), fs.statSync( `${GEN}/tex/${name}.bin` ).size );
 
 }
+/** The same for phones: half or a quarter of the size, averaged as light is, and what the normals lose by it becomes roughness (as in bc.js). */
+const LIN = Float32Array.from( { length: 256 }, ( _, i ) => i / 255 <= .04045 ? i / 255 / 12.92 : ( ( i / 255 + .055 ) / 1.055 ) ** 2.4 ), BACK = Uint8Array.from( { length: 16385 }, ( _, i ) => { const c = i / 16384; return Math.round( 255 * ( c <= .0031308 ? c * 12.92 : 1.055 * c ** ( 1 / 2.4 ) - .055 ) ); } );
+async function smaller( name ) {
+
+	const meta = json( `tex/${name}.json` ), N = meta.size, halved = SMALL.has( name ) ? phone.HALVED_SMALL : phone.HALVED, k = 1 << halved, n = N / k, raw = fs.readFileSync( `${RAW}/${name}.raw` ), all = 1 / ( k * k );
+	const out = [ 3, 1, 1, 1, 1, 1 ].map( ( c ) => Buffer.alloc( n * n * c ) ), at = [ 0, 3, 4, 5, 6, 7 ].map( ( i ) => i * N * N );
+	for ( let y = 0, o = 0; y < n; y ++ ) for ( let x = 0; x < n; x ++, o ++ ) {
+
+		let r = 0, g = 0, b = 0, h = 0, nx = 0, ny = 0, nz = 0, rough = 0, ao = 0;
+		for ( let v = 0; v < k; v ++ ) for ( let u = 0; u < k; u ++ ) {
+
+			const i = ( y * k + v ) * N + x * k + u, a = raw[ at[ 2 ] + i ] / 127.5 - 1, c = raw[ at[ 3 ] + i ] / 127.5 - 1;
+			r += LIN[ raw[ i * 3 ] ]; g += LIN[ raw[ i * 3 + 1 ] ]; b += LIN[ raw[ i * 3 + 2 ] ];
+			h += raw[ at[ 1 ] + i ]; nx += a; ny += c; nz += Math.sqrt( Math.max( 0, 1 - a * a - c * c ) ); rough += raw[ at[ 4 ] + i ]; ao += raw[ at[ 5 ] + i ];
+
+		}
+		const l = Math.hypot( nx, ny, nz ) * all, spread = Math.min( .35, Math.max( 0, ( 1 - l ) / Math.max( l, 1e-3 ) ) );
+		out[ 0 ][ o * 3 ] = BACK[ Math.round( r * all * 16384 ) ]; out[ 0 ][ o * 3 + 1 ] = BACK[ Math.round( g * all * 16384 ) ]; out[ 0 ][ o * 3 + 2 ] = BACK[ Math.round( b * all * 16384 ) ];
+		out[ 1 ][ o ] = Math.round( h * all ); out[ 2 ][ o ] = Math.round( ( nx * all / l + 1 ) * 127.5 ); out[ 3 ][ o ] = Math.round( ( ny * all / l + 1 ) * 127.5 );
+		out[ 4 ][ o ] = Math.round( 255 * Math.min( 1, ( rough * all / 255 ) ** 4 + 2 * spread ) ** .25 ); out[ 5 ][ o ] = Math.round( ao * all );
+
+	}
+	const parts = await Promise.all( out.map( ( d, i ) => sharp( d, { raw: { width: n, height: n, channels: i ? 1 : 3 } } ).webp( { quality: SMALL.has( name ) ? quality - 10 : quality, smartSubsample: true, effort: 5 } ).toBuffer() ) );
+	const mips = meta.mips - halved, texels = Array.from( { length: mips }, ( _, i ) => ( n >> i ) ** 2 ).reduce( ( a, b ) => a + b );
+	write( 'textures for phones', `tex/${name}`, container( { meta: { ...meta, size: n, mips, chunks: { c: 0, n: texels * 4 } }, sizes: parts.map( ( p ) => p.length ) }, parts ), fs.statSync( `${GEN}/tex/${name}.bin` ).size, index.phone );
+
+}
 const newer = ( a, b ) => fs.existsSync( a ) && fs.statSync( a ).mtimeMs > fs.statSync( b ).mtimeMs;
 const stale = surfaces.filter( ( s ) => ! newer( `${RAW}/${s}.raw`, `${GEN}/tex/${s}.bin` ) );
 if ( stale.length ) {
@@ -160,7 +187,7 @@ if ( stale.length ) {
 
 const kinds = json( 'gi/segments.json' );
 for ( const p of [ 'gi/segments.json', 'sky.json', 'tex/masks.json', 'sound.json' ] ) index.json[ p ] = json( p );
-await Promise.all( [ each( models, 3, model ), each( surfaces, 1, texture ), ( async () => { for ( const k of kinds.kinds ) await block( `gi/${k}.bin`, 8 ); await block( 'sky.bin', 4 ); await block( 'tex/masks.bin', 0 ); await block( 'sound.bin', 0, 'sound' ); } )() ] );
+await Promise.all( [ each( models, 3, model ), each( surfaces, 1, texture ), each( surfaces, 1, smaller ), ( async () => { for ( const k of kinds.kinds ) await block( `gi/${k}.bin`, 8 ); await block( 'sky.bin', 4 ); await block( 'tex/masks.bin', 0 ); await block( 'sound.bin', 0, 'sound' ); } )() ] );
 fs.writeFileSync( `${WEB}/index.json`, JSON.stringify( index ) );
 let a = 0, b = 0;
 for ( const k in now ) { a += was[ k ]; b += now[ k ]; console.log( `${k.padEnd( 9 )} ${( was[ k ] / 1e6 ).toFixed( 1 ).padStart( 6 )} MB -> ${( now[ k ] / 1e6 ).toFixed( 1 ).padStart( 6 )} MB` ); }

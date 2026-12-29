@@ -5,6 +5,8 @@ plus close orbits. Each entry names the system at fault, because that is where t
 
 ## Open
 
+- The phone version (2026-12-29) has only been tried in Chrome on a computer that imitates a phone, without the optional graphics features phones may lack. Speed, heat and memory on real phones are unknown; Safari has not been tried at all.
+
 | # | Weakness | Seen in | Cause | Plan |
 |---|---|---|---|---|
 | 1 | In play at 1440p on the RTX 3060 Ti the card needs 13 to 15 ms of the 16.7 ms a 60 Hz screen allows, so there is little to spare; 1 to 4 % of frames come more than 3 ms late, hardly any is dropped | game | About 8 million triangles a frame over all passes; the two scene passes are limited by them, not by pixels (`tools/passes.mjs`) | Coarser person (7), fewer triangles in buildings close by; measure on the target machine first |
@@ -258,3 +260,18 @@ After the rebuild of the game (more trains, coins, dissolving detail levels), li
   Going faster there takes fewer draws or cheaper pictures, not faster script.
 - The result is the same game: 76 runs of the rules and three people's movement compared number by number, none different; positions of everything
   on screen in 16 moments identical apart from the merged skyline, whose pictures differ by 0.25 of 255.
+
+## On a phone
+
+An imitated phone of 393 x 852 points held upright (645 x 1398 pixels drawn), 2026-12-29. The numbers of the graphics card add up everything the page asks for.
+
+| | Full game, same shape of picture | Phone version |
+|---|---|---|
+| Graphics memory | 1272 MB | 589 MB (492 MB where compressed textures of computers can be used) |
+| Memory of the page once running | 1548 MB | 481 MB, up to 800 MB while loading |
+| Triangles a frame | 5.2 to 6.0 million | 1.4 to 1.9 million |
+| Download | 159 MB | 72 MB |
+
+- Work for an RTX 3060 Ti in live play: 5.9 million cycles a frame, against 27.1 for 2560x1440 on a computer. Script takes 6.6 ms a frame on an i7-7700K.
+- White specks around leaves and jagged edges came from the slimmer first pass: three keeps track of where things were a frame ago only for an output
+  called `velocity`, and the sky painted its colour where movement was expected.

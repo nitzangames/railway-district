@@ -2,22 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Railway District</title>
 <style>
-html,body{margin:0;height:100%;background:#0b0a09;overflow:hidden}
+html,body{margin:0;height:100%;background:#0b0a09;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
 canvas{display:block;width:100%!important;height:100%!important}
 #loading{position:fixed;inset:0;z-index:10;display:grid;place-content:center;gap:26px;justify-items:center;background:#0b0a09;color:#d9d2c7;font:14px/1.5 system-ui,sans-serif;transition:opacity .8s}
 #loading.gone{opacity:0;pointer-events:none}
 #loading h1{margin:0;font-weight:600;font-size:clamp(20px,2.4vw,34px);letter-spacing:.32em;text-indent:.32em;text-transform:uppercase}
-#loading p{margin:0;min-height:1.5em;max-width:56ch;text-align:center;color:#a39a8d}
+#loading p{margin:0;min-height:1.5em;max-width:min(56ch,86vw);text-align:center;color:#a39a8d}
 /* A length of track, laid from left to right. */
 #loading [role=progressbar]{width:min(520px,76vw);height:22px;overflow:hidden;background:repeating-linear-gradient(90deg,#1d1a17 0 7px,#0000 7px 20px)}
 #loading [role=progressbar] div{height:100%;overflow:hidden;will-change:transform;transition:transform .25s linear;transform:translateX(-100%)}
 #loading [role=progressbar] div div{overflow:visible;transform:translateX(100%);background:linear-gradient(#0000 4px,#cfc8bc 4px 6px,#0000 6px 16px,#cfc8bc 16px 18px,#0000 18px),repeating-linear-gradient(90deg,#7a5b3e 0 7px,#0000 7px 20px)}
 #loading.failed [role=progressbar]{visibility:hidden}
 #loading.failed p{color:#f0b49a}
-.hud{position:fixed;inset:0;z-index:5;pointer-events:none;color:#efe9df;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 1px 12px #000a,0 0 2px #0008}
+.hud{position:fixed;inset:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0);z-index:5;pointer-events:none;color:#efe9df;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums;text-shadow:0 1px 12px #000a,0 0 2px #0008}
 .hud .top{position:absolute;inset:26px 34px auto;display:flex;justify-content:space-between;transition:opacity .4s}
 .hud .top b{font-weight:600;font-size:34px;line-height:1;letter-spacing:.01em}
 .hud .times{margin-left:.5em;font-size:22px;font-weight:600;color:#f4bd76}
@@ -51,7 +51,7 @@ canvas{display:block;width:100%!important;height:100%!important}
 .hud[data-mode=play] .panel{opacity:0}
 .hud:not([data-mode=play]) .panel{opacity:1}
 .hud[data-mode=title] .top,.hud[data-mode=title] .powers,.hud[data-mode=over] .top,.hud[data-mode=over] .powers{opacity:0}
-.hud::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#0b0a09c4,#0b0a0966 34%,#0000 62%);opacity:0;transition:opacity .5s}
+.hud::before{content:"";position:fixed;inset:0;background:linear-gradient(90deg,#0b0a09c4,#0b0a0966 34%,#0000 62%);opacity:0;transition:opacity .5s}
 .hud:not([data-mode=play])::before{opacity:1}
 .hud h1{margin:0 0 .5em;font-weight:600;font-size:clamp(26px,3vw,46px);line-height:1.15;letter-spacing:.2em;text-transform:uppercase}
 .hud h2{margin:0 0 .4em;font-weight:600;font-size:clamp(24px,2.4vw,36px);line-height:1.2}
@@ -75,6 +75,21 @@ canvas{display:block;width:100%!important;height:100%!important}
 .hud kbd{display:inline-block;min-width:1.1em;padding:1px 7px;margin-right:4px;border:1px solid #efe9df80;border-radius:4px;font:inherit;font-size:.88em;text-align:center;color:#efe9df}
 @media (max-width:860px){.hud .speaker{top:58px;bottom:auto;right:18px}.hud .board{top:auto;bottom:18px;left:24px;right:24px;width:auto;transform:none}.hud .board tr:nth-child(n+4):not(.me){display:none}.hud .panel{top:36%}}
 @media (max-width:700px){.hud .top{inset:16px 18px auto}.hud .top b{font-size:26px}.hud .powers{top:14px;gap:12px}.hud .powers svg{width:62px}}
+.hud .halt{display:none}
+.hud.touch .speaker,.hud.touch .halt{top:62px;bottom:auto;right:14px;width:48px;height:48px}
+.hud.touch .halt{position:absolute;padding:11px;border:0;border-radius:50%;background:#14110e8c;color:#efe9df;pointer-events:auto}
+.hud.touch .halt svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-linecap:round}
+.hud.touch[data-mode=play] .halt{display:block}.hud.touch[data-mode=play] .speaker{display:none}
+.hud.touch dl div{grid-template-columns:128px 1fr}.hud.touch dt{white-space:nowrap}
+.hud.touch[data-mode=play]::before{opacity:1;background:linear-gradient(#0b0a0980,#0000 17%)!important}
+@media (orientation:portrait) and (max-width:860px){
+.hud .powers{top:64px;padding:0 66px}
+.hud .panel{top:clamp(84px,15%,170px);transform:none;left:24px;right:24px;width:auto}
+.hud h1{font-size:clamp(28px,9vw,54px);letter-spacing:.14em}
+.hud .go{font-size:22px}
+.hud .note{top:21%;padding:0 18px}
+.hud::before{background:linear-gradient(#0b0a09e0,#0b0a0999 42%,#0b0a0926 62%,#0b0a0980)}
+}
 @media (prefers-reduced-motion:reduce){.hud *{animation-duration:.01s!important;transition:none!important}.hud .powers .on.last{animation:none!important}.hud .note.on{opacity:1}}
 </style>
 

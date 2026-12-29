@@ -38,7 +38,9 @@ export function createInput() {
 		stage( input, across ? ( dx < 0 ? KEY.LEFT : KEY.RIGHT ) : dy < 0 ? KEY.UP : KEY.DOWN );
 
 	} );
-	addEventListener( 'pointerup', () => { input.swiping = false; } );
+	for ( const e of [ 'pointerup', 'pointercancel' ] ) addEventListener( e, () => { input.swiping = false; } );
+	// A long press is no wish for a menu.
+	addEventListener( 'contextmenu', ( e ) => { if ( e.pointerType !== 'mouse' ) e.preventDefault(); } );
 	addEventListener( 'gamepadconnected', () => { input.pads ++; } );
 	addEventListener( 'gamepaddisconnected', () => { input.pads --; } );
 	return input;
