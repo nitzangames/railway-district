@@ -221,7 +221,8 @@ export function createPersonMaterials( M, { outfit = 'ember', tone = 'light', un
 		m.roughnessNode = mix( float( .34 ), float( .20 ), tooth );
 		m.aoNode = occ;
 		m.ior = 1.45;
-		m.specularIntensityNode = occ;
+		// Seen along its surface it would mirror what lies behind the head. That way there is only the throat.
+		m.specularIntensityNode = occ.mul( smoothstep( .30, .85, normalView.dot( positionViewDirection ) ) );
 	}
 	const look = uniform( new THREE.Vector2() );		// where the lids are, seen from the eye: how far it looks down, and how far they are shut
 	{ // Eyes: iris behind a clear, wet cornea.

@@ -14,7 +14,7 @@ export const SHOTS = [
 	{ id: 'brick', beats: 5, place: 30, seed: 9, text: 'Every brick.', cam: ( c ) => ( { p: [ - 7.4, 1.7, c.z - .9 * c.t ], a: [ - 11.5, 2.9, c.z - .9 * c.t - 5 ], fov: 40 } ) },
 	{ id: 'step', beats: 6, seed: 9, at: 30, speed: .22, text: 'Every step.', followX: 20, cam: ( c ) => ( { p: [ c.x - 1.15, c.y + .30, c.z + .55 - .1 * c.u ], a: [ c.x, c.y + .26, c.z - .15 ], fov: 34, bokeh: 4, range: 1.2 } ) },
 	{ id: 'made', beats: 4, black: true, place: 330, text: 'Made entirely from code.', cam: ( c ) => ( { p: [ 0, 2, c.z ], a: [ 0, 2, c.z - 5 ] } ) },
-	{ id: 'portrait', beats: 4, seed: 9, at: 0, fadeIn: .5, cam: ( c ) => ( { p: [ c.x + .62 - .05 * c.t, 1.62, c.z + 2.3 - .22 * c.t ], a: [ c.x - .16, 1.42, c.z - 1 ], fov: 34, focus: 2.1, range: 1.6, bokeh: 3 } ) },
+	{ id: 'portrait', beats: 4, seed: 9, at: 0, back: 216, fadeIn: .5, plain: true, cam: ( c ) => ( { p: [ c.x - .95 + .03 * c.t, 1.58, c.z - 1.75 + .09 * c.t ], a: [ c.x + .18, 1.50, c.z - .1 ], fov: 26, focus: 1.85, range: 1.4, bokeh: 2.5 } ) },
 	{ id: 'shout', beats: 6, seed: 9, at: 0, back: 216, cues: [ [ .05, ( app ) => { app.go(); appear( app.gd, 15, 9.5 ); } ] ], speed: ( t ) => t < 1.2 ? .8 : 1, followX: 3, cam: ( c ) => ( { p: [ c.x - 3.3, 1.0 + .1 * c.u, c.z - 1.5 ], a: [ c.x + .1, 1.25, c.z + 1.15 ], fov: 44 } ) },
 	// ------------------------------------------------------------------ the chase: 32 to 64
 	{ id: 'side', beats: 4, seed: 6, at: 5, flash: .3, cam: ( c ) => ( { p: [ c.x - 4.1, .95, c.z + .9 - 1.2 * c.u ], a: [ c.x, 1.02, c.z + .9 - 1.0 * c.u ], fov: 44 } ) },
@@ -34,8 +34,9 @@ export const SHOTS = [
 	{ id: 'leap', beats: 5, seed: 1, at: 269, speed: slow( .45, .3 ), cam: ( c ) => ( { p: [ c.sx - 4.4, c.sy - .5, c.z - 2.6 ], a: [ c.sx, c.sy + .9, c.z - .5 ], fov: 48 } ) },
 	{ id: 'train', beats: 4, seed: 6, at: 340, cam: ( c ) => ( { p: [ - 2.35, .42, c.z0 - 21 ], a: [ - 3.2, 1.35, c.z0 - 40 ], fov: 50 } ) },
 	// ------------------------------------------------------------------ caught: 96 to 104
-	{ id: 'reach', beats: 4, seed: 9, at: 300, followX: 16, setup: chased( 80 ), cam: ( c ) => ( { p: [ c.sx - 1.9, 1.5 + c.sy, c.z + .1 ], a: [ c.sx + .1, 1.35 + c.sy, c.z + .75 ], fov: 46, bokeh: 2, range: 2 } ) },
-	{ id: 'grab', beats: 4, seed: 9, at: 268, back: 216, plain: true, setup: chased( 72 ), cues: [ [ .15, ( app ) => app.trip() ] ], speed: .62, cam: ( c ) => ( { p: [ c.sx - 1.9, 1.45 + c.sy, c.z - 1.7 ], a: [ c.sx + .1, 1.3 + c.sy, c.z + .3 ], fov: 42, bokeh: 1.6, range: 3 } ) },
+	{ id: 'reach', beats: 2, seed: 9, at: 300, followX: 16, setup: chased( 80 ), cam: ( c ) => ( { p: [ c.sx - 1.9, 1.5 + c.sy, c.z + .1 ], a: [ c.sx + .1, 1.35 + c.sy, c.z + .75 ], fov: 46, bokeh: 2, range: 2 } ) },
+	// The game's own camera from here: past the two of them and round to their faces.
+	{ id: 'grab', beats: 6, game: true, seed: 9, at: 268, back: 216, plain: true, setup: chased( 72 ), cues: [ [ .3, ( app ) => app.trip() ] ], speed: ( t ) => t < 1.75 ? 1 : .6 },
 	// ------------------------------------------------------------------ title: 104 to 116
 	{ id: 'title', beats: 12, place: 60, seed: 9, fadeIn: 1.0, fadeOut: 1.4, dim: .38, big: 'Railway District', small: 'Play it free in your browser', url: 'nitzan.games', cam: ( c ) => ( { p: [ 1.5, 7.5 + .5 * c.t, c.z + 10 - .8 * c.t ], a: [ 0, 5.2, c.z - 40 ], fov: 40 } ) }
 ];

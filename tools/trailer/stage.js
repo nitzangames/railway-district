@@ -3,6 +3,7 @@ import { EVENT, MODE } from '../../src/sim/gameData.js';
 import { MAX, PASS, RUNNER, THINGS, WATCHMAN } from '../../src/sim/balance.js';
 import { topOf } from '../../src/sim/courseLogic.js';
 import { clearThings } from '../../src/game/things.js';
+import { updateCamera } from '../../src/game/camera.js';
 
 const NAMES = Object.fromEntries( Object.entries( EVENT ).map( ( [ k, v ] ) => [ v, k.toLowerCase() ] ) );
 // Always the list as it is now: the server does not watch this folder.
@@ -16,7 +17,7 @@ export const frames = ( shot ) => Math.round( shot.beats * BEAT * FPS );
 /** Prepares a shot. Gives back next(), which draws the next frame of it, and paint( context, w, h ) for what is written over the picture. */
 export function stage( app, shot ) {
 
-	const { gd, board, line, camera, pipe, world, person } = app, N = frames( shot ), c = { t: 0, u: 0, k: 0, time: 0, dt: 0, gd, app, sx: 0, sy: 0, x: 0, y: 0, z: 0, wx: 0, wy: 0, wz: 0 };
+	const { gd, board, line, camera, pipe, world, person, cam } = app, N = frames( shot ), c = { t: 0, u: 0, k: 0, time: 0, dt: 0, gd, app, sx: 0, sy: 0, x: 0, y: 0, z: 0, wx: 0, wy: 0, wz: 0 };
 	let fresh = true, rolling = false;
 	world.trim = 0;
 	board.look = null;
@@ -61,7 +62,11 @@ export function stage( app, shot ) {
 			if ( ! rolling ) c.z0 = c.z;
 			c.sx = ease( c.sx, c.x, shot.followX ?? 6, dt );
 			c.sy = ease( c.sy, c.y, shot.followY ?? 5, dt );
-			look();
+			if ( ! shot.game ) { look(); return; }
+			// As the player sees it.
+			updateCamera( cam, gd, dt, shift, c.time );
+			pipe.U.focus.value = pipe.U.focusRange.value = Math.max( 1.5, camera.position.distanceTo( cam.aim ) );
+			pipe.U.bokeh.value = 0;
 
 		};
 		shot.before?.( app );

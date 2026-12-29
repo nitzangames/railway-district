@@ -164,13 +164,17 @@ for i in range(int((CATCH - 32) * 4)):
     put(music, at, bass[n], .30 if s % 4 else .36)
 for bar, root in chords.items():
     long = min(4, CATCH - bar)
+    if long <= 0: continue
     up = [root + 12, root + 19, root + 24, root + 24 + third[root]]
     put(music, B(bar), pad(up, B(long) + .15, 900 if bar < 64 else 2300, .05), .13 if bar < 64 else .19, room=.5)
     if bar >= 64 and long == 4:                                                                                 # high strings, climbing
         for j, n in enumerate([0, 7, 12, 12 + third[root], 19, 12 + third[root], 12, 7]):
             q = saw(note(root + 36 + n), .42, .14, 3, 14); put(music, B(bar + j / 2), band(q, 300, 3800) * env(len(q), .02, .22, .1, .08), .075, .4 if j % 2 else -.4, .7)
 for beat, g in [(32, .62), (48, .42), (64, .62), (80, .42), (96, .55)]: put(music, B(beat), braam(26, 2.4), g * .8, room=.3); put(music, B(beat), boom(2.4), g * .8)
-for beat, long in [(60, 4), (77, 2), (90, 2), (94, 2), (98, 2.6)]: put(music, B(beat), riser(B(long)), .17, room=.25)
+for beat, long in [(60, 4), (77, 2), (90, 2), (94, 2), (CATCH - 2.3, 2.6)]: put(music, B(beat), riser(B(long)), .17, room=.25)
+# Held: the drums are gone, a low chord and a heartbeat stay until the title.
+put(music, B(CATCH), pad([26, 38, 45, 53], B(104 - CATCH), 700, .25) * np.linspace(1, .55, int(B(104 - CATCH) * SR))[:, None], .20, room=.6)
+for i in range(1, int(104 - CATCH)): put(music, B(CATCH + i), kick(40), .20); put(music, B(CATCH + i) + .19, kick(40), .12)
 for a, e in quiet: put(music, B(a), boom(2.6), .55, room=.3); put(music, B(a), pad([74, 77, 81], B(e - a), 2600, .3), .09, room=1.)
 for i in range(16): put(music, B(94 + i / 8), S, .05 + .013 * i, 0, .2)
 
