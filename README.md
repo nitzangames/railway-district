@@ -182,7 +182,7 @@ whether every one can be got through.
 | `tools/levels.mjs` | Tone of each detail level of an asset at the same places, for matching them |
 | `tools/check-submit.mjs` | Whether `src/render/submit.js` forgets to send anything: three.js evaluates every draw again in full and must find nothing new |
 | `tools/passes.mjs` | What each render pass costs the graphics card in play |
-| `tools/web/pack.mjs`, `build.mjs`, `serve.mjs`, `check.mjs`, `check-live.mjs` | The published version: packs the generated files (655 MB to 160 MB), builds `dist/web`, serves it, compares it with the original, plays it on a site as a visitor |
+| `tools/web/pack.mjs`, `build.mjs`, `serve.mjs`, `check.mjs`, `check-live.mjs`, `check-phone.mjs` | The published version: packs the generated files (for computers and, lighter, for phones), builds `dist/web`, serves it, compares it with the original, plays it on a site as a visitor with a computer or a phone |
 | `tools/check-caught.mjs` | Gets the runner caught in hundreds of places and follows the camera round to the front of them: jolts, things in its way, faces in view, traffic that would drive through them (`--first`, `--runs` to split it) |
 | `tools/check-watchman.mjs`, `tools/check-start.mjs`, `tools/check-joins.mjs` | The watchman through whole runs; late frames in the first seconds (`--cold`: like a first visit); buildings of neighbouring stretches that stand inside each other |
 | `tools/web/check-board.mjs` | The leaderboard on a local copy of the site with a stand-in database. On the live site only with `--look`, which sends nothing |
