@@ -5,10 +5,12 @@ const MOST = 2560 * 1440, LEAST = .5, STEP = .8, SLOW = 1 / 38, REST = .5, WATCH
 /** resize: called when size() has changed. */
 export function createFit( resize ) {
 
-	let share = 1, before = 0, sum = 0, n = 0, rest = REST, gaps = 0, done = false;
+	let share = 1, before = 0, sum = 0, n = 0, rest = REST, gaps = 0, done = false, calm = false;
 	const start = () => { sum = n = 0; rest = REST; };	// the first moments of a new size do not count
 	return {
 		get share() { return share; },
+		/** The size at hand has been judged and found right. */
+		get calm() { return calm; },
 		size() {
 
 			// A phone's screen has several real pixels to one of the page's, and is held close: it gets as many as it can take.
@@ -17,7 +19,7 @@ export function createFit( resize ) {
 
 		},
 		/** The window has changed: judge afresh. */
-		again() { done = false; before = 0; start(); },
+		again() { done = calm = false; before = 0; start(); },
 		frame( dt ) {
 
 			if ( done ) return;
@@ -34,11 +36,12 @@ export function createFit( resize ) {
 
 				// Drawing less did not help, so something else is the limit. Take the sharper picture.
 				share /= STEP;
-				done = true;
+				done = calm = true;
 				return resize();
 
 			}
-			if ( mean < SLOW || share * STEP < LEAST ) { before = 0; return; }
+			if ( mean < SLOW || share * STEP < LEAST ) { before = 0; calm = true; return; }
+			calm = false;
 			before = mean;
 			share *= STEP;
 			resize();

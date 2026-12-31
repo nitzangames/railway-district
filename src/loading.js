@@ -1,6 +1,7 @@
 // Loading screen: real progress, a line saying what is happening, and a plain message if the scene cannot start.
 // The bar moves by CSS transform, which the browser keeps animating even while the main thread is busy building shaders.
-const paint = () => new Promise( ( r ) => requestAnimationFrame( () => setTimeout( r ) ) );
+// (Some phones hardly draw a page inside another one before it is touched. The work must not wait for that.)
+const paint = () => new Promise( ( r ) => { const late = setTimeout( r, 150 ); requestAnimationFrame( () => { clearTimeout( late ); setTimeout( r ); } ); } );
 
 export function createLoading( enabled ) {
 

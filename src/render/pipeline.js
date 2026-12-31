@@ -64,13 +64,35 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 	};
 	const rp = new THREE.RenderPipeline( renderer );
 	let stale = true;			// materials have come or gone since `solid` was put together
+	const solid = new Set();	// all materials that cover what is behind them
+	// What such a material looks like is of no interest to a first pass that only finds out distance and movement. Without this three would work out
+	// textures and shading there too, in a shader for each of a hundred materials instead of a few for all.
+	const bare = [], SHAPE = new Set( [ 'maskNode', 'positionNode', 'vertexNode', 'geometryNode', 'depthNode' ] );
+	// three tells shaders apart by a key it keeps for each material. In that pass it needs another one.
+	const library = renderer._nodes, bareKeys = new WeakMap(), bareKey = ( m, scene ) => {
+
+		if ( ! solid.has( m ) ) return Object.getPrototypeOf( library ).getCustomProgramCacheKey.call( library, m, scene );
+		if ( ! bareKeys.has( m ) ) bareKeys.set( m, m.customProgramCacheKey() );
+		return bareKeys.get( m );
+
+	};
+	function look() {
+
+		if ( ! stale ) return;
+		stale = false;
+		solid.clear();
+		bare.length = 0;
+		scene.traverse( ( o ) => { for ( const m of o.isMesh ? [ o.material ].flat() : [] ) if ( ! m.transparent && m.depthWrite && m.depthTest && m.isMeshStandardNodeMaterial ) solid.add( m ); } );
+		for ( const m of solid ) { const keys = Object.keys( m ).filter( ( k ) => k.endsWith( 'Node' ) && m[ k ]?.isNode && ! SHAPE.has( k ) ); bare.push( { m, keys, nodes: keys.map( ( k ) => m[ k ] ), lights: m.lights } ); }
+
+	}
 
 	const pre = pass( scene, camera );
 	pre.name = 'prepass';
 	pre.transparent = false;
 	pre.setResolutionScale( scale );
 	// Without anything that needs to know the surfaces, movement is all it has to find out besides distance: one image less to write.
-	const plain = ! F.ao && ! F.ssr && ! F.view, motionOut = vec4( velocity, velocityViewZ, metalness );
+	const plain = ! F.ao && ! F.ssr && ! F.view, motionOut = vec4( velocity, velocityViewZ, plain ? 0 : metalness );
 	if ( plain ) {
 
 		// The one image takes the other's place and name. Only for an output of that name does three keep track of where everything was a frame ago.
@@ -85,7 +107,16 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 
 		// The sky would paint its colour where movement is expected. It is told by its distance, and the upscaler knows itself how it moves.
 		const draw = pre.updateBefore.bind( pre );
-		pre.updateBefore = ( frame ) => { const sky = scene.backgroundNode; scene.backgroundNode = null; try { draw( frame ); } finally { scene.backgroundNode = sky; } };
+		pre.updateBefore = ( frame ) => {
+
+			const sky = scene.backgroundNode;
+			look();
+			scene.backgroundNode = null;
+			for ( const s of bare ) { for ( const k of s.keys ) s.m[ k ] = null; s.m.lights = false; }
+			library.getCustomProgramCacheKey = bareKey;
+			try { draw( frame ); } finally { delete library.getCustomProgramCacheKey; scene.backgroundNode = sky; for ( const s of bare ) { for ( let i = 0; i < s.keys.length; i ++ ) s.m[ s.keys[ i ] ] = s.nodes[ i ]; s.m.lights = s.lights; } }
+
+		};
 
 	}
 	const nrm = sample( ( q ) => unpackRGBToNormal( preNR.sample( q ).rgb ) );
@@ -97,18 +128,12 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 	main.name = 'main';
 	if ( once ) {
 
-		const solid = new Set(), draw = main.updateBefore.bind( main );
+		const draw = main.updateBefore.bind( main );
 		main.autoClearDepth = false;
 		pre.contextNode = context( { invariant: true } );
 		main.updateBefore = ( frame ) => {
 
-			if ( stale ) {
-
-				stale = false;
-				solid.clear();
-				scene.traverse( ( o ) => { for ( const m of o.isMesh ? [ o.material ].flat() : [] ) if ( ! m.transparent && m.depthWrite && m.depthTest && m.isMeshStandardNodeMaterial ) solid.add( m ); } );
-
-			}
+			look();
 			// (The first pass keeps last frame's depth for the reflections and changes places with it every time.)
 			main.renderTarget.depthTexture = pre.renderTarget.depthTexture;
 			const masks = [];
@@ -379,11 +404,48 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 		/**
 		 * Walk full frames with drawing suppressed, handing every pipeline to the driver's worker threads at once. parts: puts one part of the scene on show
 		 * after another and yields the share done, for scenes that take many seconds; the page can breathe in between, and the driver is at work already.
+		 * most: how many the driver gets at once. If it finishes none for `patience` ms, those it has are left out of the
+		 * picture until they are there, and it gets the next ones. The second time nothing is waited for any more: a game with gaps is better than none.
 		 */
-		async compile( onProgress = () => {}, parts = [ 1 ] ) {
+		async compile( onProgress = () => {}, parts = [ 1 ], { most = Infinity, patience = 20000 } = {} ) {
 
-			const b = renderer.backend, u = b.pipelineUtils, jobs = [];
-			u.createRenderPipeline = ( o ) => Object.getPrototypeOf( u ).createRenderPipeline.call( u, o, jobs );
+			const b = renderer.backend, u = b.pipelineUtils, jobs = [], open = new Set(), wait = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
+			let last = 0, tries = 0, again = 0;
+			// Frames ask for a hundred at a time. The driver gets them one by one. (three uses its description again, so it is copied.)
+			const { device } = b, queue = [], busy = new Set();
+			const feed = () => { while ( busy.size < most && queue.length > 0 ) { const one = queue.shift(); busy.add( one ); one().finally( () => { if ( busy.delete( one ) ) feed(); } ); } };
+			if ( most < Infinity ) device.createRenderPipelineAsync = ( d ) => { const own = { ...d, multisample: { ...d.multisample } }; return new Promise( ( done, fail ) => { queue.push( () => GPUDevice.prototype.createRenderPipelineAsync.call( device, own ).then( done, fail ) ); feed(); } ); };
+			u.createRenderPipeline = ( o ) => {
+
+				const made = [];
+				Object.getPrototypeOf( u ).createRenderPipeline.call( u, o, made );
+				const job = { data: b.get( o.pipeline ), late: false };
+				for ( const p of made ) {
+
+					open.add( job );
+					jobs.push( p.then( () => { open.delete( job ); last = performance.now(); if ( job.late && job.data.pipeline ) { job.data.error = false; clearTimeout( again ); again = setTimeout( () => this.renew(), 500 ); } } ) );
+
+				}
+
+			};
+			/** Until no more than n are left, or it seems to have stopped. */
+			const down = async ( n, step ) => {
+
+				last = performance.now();
+				while ( open.size > n && tries < 2 ) {
+
+					await wait( 15 );
+					step?.();
+					if ( performance.now() - last < patience ) continue;
+					tries ++;
+					console.warn( `${open.size} of ${jobs.length} shaders are not finished` );
+					giveUp();
+					last = performance.now();
+
+				}
+
+			};
+			const giveUp = () => { for ( const job of open ) job.late = job.data.error = true; open.clear(); busy.clear(); feed(); };
 			b.draw = () => {};
 			try {
 
@@ -391,17 +453,19 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 
 					this.render( 0 );
 					await onProgress( share * .8 );
+					await down( most );
 
 				}
 
 			} finally {
 
 				delete u.createRenderPipeline;
+				delete device.createRenderPipelineAsync;
 				delete b.draw;
 
 			}
-			let n = 0;
-			await Promise.all( jobs.map( ( j ) => j.then( () => onProgress( .8 + .2 * ++ n / jobs.length ) ) ) );
+			await down( 0, () => { onProgress( 1 - .2 * open.size / jobs.length ); } );
+			giveUp();
 			// The frames above left nothing behind that could be built on, and what they recorded is empty.
 			this.renew();
 			this.cut();

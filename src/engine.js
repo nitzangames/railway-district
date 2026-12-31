@@ -11,6 +11,7 @@ import { createMaterials } from './render/materials.js';
 import { createPipeline } from './render/pipeline.js';
 import { createSubmit } from './render/submit.js';
 import { createWorld, loadAssets, SHADOW_LAYER, updateWorld } from './world/world.js';
+import { rear, rearAhead, tidyNursery } from './world/nursery.js';
 
 export const Q = new URLSearchParams( location.search );
 export const flag = ( k, d ) => Q.has( k ) ? Q.get( k ) !== '0' : d;
@@ -109,6 +110,8 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	const engine = {
 		/** Called with dt at the start of every frame. */
 		before: [],
+		/** Phones: what gets the rest of the world ready while the game goes on, see world/nursery.js. */
+		nursery: null,
 		THREE, renderer, submit, scene, camera, sun, sky: sky.texture, gi, M, world, worlds: [ world ], assets, pipe,
 
 		/** Draw one frame. */
@@ -117,7 +120,9 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 			time += dt;
 			for ( const f of engine.before ) f( dt );
 			renderer.info.reset();
+			if ( engine.nursery ) tidyNursery( engine.nursery, world );
 			for ( const w of engine.worlds ) updateWorld( w, camera.position, camera );
+			if ( engine.nursery ) if ( engine.nursery.most > 0 ) rear( engine.nursery, world, camera.position, dt ); else rearAhead( engine.nursery, world, camera.position );
 			for ( const o of scene.children ) if ( ! o.placed ) o.updateMatrixWorld();
 			// The images of the new size appear in the course of a frame, some of them a frame later.
 			if ( resized ) resized --, pipe.renew();

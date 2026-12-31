@@ -13,6 +13,8 @@ export const SCALE = .7;
 export const FINEST = 2500;
 /** Textures: how many times half as large. People and pickups fill less of the picture. */
 export const HALVED = 1, HALVED_SMALL = 2;
+/** Shaders the driver is given at once, at most. */
+export const AT_ONCE = 24;
 /** All detail distances times this. */
 export const REACH = .62;
 
@@ -32,6 +34,8 @@ export function letGo( drawn, spare, send ) {
 
 		const own = a?.isInterleavedBufferAttribute ? a.data : a;
 		if ( ! own?.array || seen.has( own ) || own.usage !== 35044 ) return;		// StaticDrawUsage
+		// Thousands of small ones are not worth it. They go to the graphics card when they are first drawn, see world/nursery.js.
+		if ( own.array.byteLength < 8192 ) return;
 		seen.add( own );
 		if ( how !== undefined ) send( a, how );
 		if ( ! arrays.has( own.array.buffer ) ) { arrays.add( own.array.buffer ); bytes += own.array.buffer.byteLength; }

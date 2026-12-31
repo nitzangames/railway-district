@@ -297,6 +297,21 @@ function farthest( a, i, x, y, z ) {
 
 }
 
+/** Metres from a point to a slice. */
+export const nearSlice = ( world, s, x, y, z ) => near( world.slice.box, s, x, y, z );
+/** Metres until a block's far copy gives way to its pieces. */
+export const untilNear = ( { block: B, reach }, b, x, y, z ) => near( B.farBox, b, x, y, z ) - B.farAt[ b ] * reach;
+/** Which levels of a chunk are on show from there, one bit each. closer: metres that both its ends are nearer than they are now. */
+export function levelsAt( { chunk: C, reach }, c, x, y, z, closer = 0 ) {
+
+	if ( C.lock[ c ] >= 0 ) return 1 << C.lock[ c ];
+	const d = near( C.box, c, x, y, z ) - closer, far = farthest( C.box, c, x, y, z ) - closer, at = c * LEVELS, n = C.levels[ c ], steps = C.steps[ c ];
+	let want = 0;
+	for ( let i = 0; i < n; i ++ ) if ( ( i >= steps || d < C.at[ at + i ] * reach ) && ( i === 0 || far > C.at[ at + i - 1 ] * reach * DISSOLVE ) ) want |= 1 << i;
+	return want;
+
+}
+
 function look( planes, camera ) {
 
 	_f.setFromProjectionMatrix( _m.multiplyMatrices( camera.projectionMatrix, _i.copy( camera.matrixWorld ).invert() ), camera.coordinateSystem, camera.reversedDepth );
@@ -608,16 +623,7 @@ export function updateWorld( world, { x, y, z }, camera ) {
 		if ( B.farOn[ b ] === 1 ) continue;
 		for ( let c = B.chunkFrom[ b ]; c < B.chunkTo[ b ]; c ++ ) {
 
-			const n = C.levels[ c ], d = near( C.box, c, x, y, z );
-			let want = 0;
-			if ( seen && C.fine[ c ] === 1 && d < trim && ! inView( planes, C.box, c ) ) want = 0;
-			else if ( C.lock[ c ] >= 0 ) want = 1 << C.lock[ c ];
-			else {
-
-				const far = farthest( C.box, c, x, y, z ), at = c * LEVELS, steps = C.steps[ c ];
-				for ( let i = 0; i < n; i ++ ) if ( ( i >= steps || d < C.at[ at + i ] * reach ) && ( i === 0 || far > C.at[ at + i - 1 ] * reach * DISSOLVE ) ) want |= 1 << i;
-
-			}
+			const n = C.levels[ c ], want = seen && C.fine[ c ] === 1 && near( C.box, c, x, y, z ) < trim && ! inView( planes, C.box, c ) ? 0 : levelsAt( world, c, x, y, z );
 			const was = C.shown[ c ];
 			if ( want === was ) continue;
 			C.shown[ c ] = want;
@@ -639,9 +645,9 @@ export function updateWorld( world, { x, y, z }, camera ) {
 
 /**
  * Show every detail level of everything, a part at a time, so that whatever is built on first sight is built while loading: first a few
- * materials after another, since their shaders take longest, then whole blocks. Yields the share done.
+ * materials after another, since their shaders take longest, then whole blocks. Yields the share done. blocks: false for the shaders only.
  */
-export function *everyLevel( world ) {
+export function *everyLevel( world, blocks = true ) {
 
 	const { block: B, slice: S, chunk: C, meshes, sliceGroup, farGroup, chunkLevels, blockCount } = world, was = B.on.slice( 0, blockCount ), first = new Map();
 	const open = ( b ) => {
@@ -670,12 +676,12 @@ export function *everyLevel( world ) {
 
 		const now = some.slice( i, i + 6 );
 		for ( const { b, m } of now ) open( b ), m.visible = true;
-		yield .6 * Math.min( 1, ( i + 6 ) / some.length );
+		yield ( blocks ? .6 : 1 ) * Math.min( 1, ( i + 6 ) / some.length );
 		for ( const { b, m } of now ) showBlock( world, b, false ), m.visible = false;
 
 	}
 	for ( const m of all ) m.visible = true;
-	for ( let b = 0, from = 0, n = 0; b < blockCount; b ++ ) {
+	for ( let b = 0, from = 0, n = 0; blocks && b < blockCount; b ++ ) {
 
 		open( b );
 		world.placed[ b ].forEach( ( o ) => o.traverse( () => n ++ ) );

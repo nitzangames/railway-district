@@ -10,6 +10,7 @@ import { Fn,
 
 import { sampleCube, insideUV } from './gi.js';
 import { DISSOLVE } from '../world/layout.js';
+import { PHONE } from '../phone.js';
 
 export const TRACK_PITCH = 4.2;
 /** Textures that only coins and power-ups wear. */
@@ -17,6 +18,10 @@ export const PICKUP_SURFACES = [ 'coinface', 'signface', 'meshknit', 'ribknit' ]
 
 const lin = ( r, g, b ) => new THREE.Color().setRGB( r, g, b, THREE.SRGBColorSpace );
 const col = ( c ) => vec3( c.r, c.g, c.b );
+// Numbers and colours in which materials of one kind differ. On phones they are handed to the shader instead of being written into it, so that those
+// materials share one: every shader costs a phone time and memory at the start. Elsewhere the driver may fold them into the code.
+const own = ( v ) => PHONE ? uniform( v ) : float( v );
+const dye = ( c ) => PHONE ? uniform( lin( ...c ) ) : col( lin( ...c ) );
 const remap = ( x, a, b ) => clamp( x.sub( a ).div( b - a ), 0, 1 );
 
 export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
@@ -53,7 +58,7 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 
 	const surf = ( name, st, k = 1, soften = 0 ) => {
 
-		const s = S[ name ], q = st.mul( k / s.metres ), look = soften ? ( map, at ) => textureNode( map, at ).bias( mipBias + soften ) : texture;
+		const s = S[ name ], q = st.mul( own( k / s.metres ) ), look = soften ? ( map, at ) => textureNode( map, at ).bias( mipBias + soften ) : texture;
 		const c = look( s.color, q ), nr = look( s.normal, q ), n = nr.rg.mul( 2 ).sub( 1 ), r = s.rough ? look( s.rough, q ) : nr.ba;
 		return { c: c.rgb, h: c.a, n, r: r.x, ao: r.y };
 
@@ -72,7 +77,7 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 
 	function finish( mat, L, { metal = float( 0 ), normalScale = 1, occlusion = true, emissive = null } ) {
 
-		const n = L.n.mul( normalScale );
+		const n = L.n.mul( own( normalScale ) );
 		const nz = float( 1 ).sub( n.dot( n ) ).max( .05 ).sqrt();
 		mat.colorNode = vec4( L.c, 1 );
 		mat.normalNode = normalMap( vec3( n, nz ).mul( .5 ).add( .5 ) );
@@ -99,13 +104,13 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 		const m0 = texture( masks, metricUV.mul( .43 ).add( pid.mul( 7.7 ) ) );
 		const m1 = texture( masks, metricUV.mul( 1.9 ).add( pid.mul( 3.1 ) ) );
 		let L = o.detile ? detiled( o.base, metricUV, o.scale, m0.r ) : surf( o.base, metricUV, o.scale );
-		if ( o.tint ) L.c = L.c.mul( col( lin( ...o.tint ) ) );
+		if ( o.tint ) L.c = L.c.mul( dye( o.tint ) );
 		if ( o.palette ) {
 
 			// One colour per instance.
 			const k = floor( hash( seed, 4.4 ).mul( o.palette.length ) );
-			let t = col( lin( ...o.palette[ 0 ] ) );
-			for ( let i = 1; i < o.palette.length; i ++ ) t = mix( t, col( lin( ...o.palette[ i ] ) ), step( i - .5, k ) );
+			let t = dye( o.palette[ 0 ] );
+			for ( let i = 1; i < o.palette.length; i ++ ) t = mix( t, dye( o.palette[ i ] ), step( i - .5, k ) );
 			L.c = L.c.mul( t );
 
 		}
@@ -132,17 +137,17 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 
 		}
 
-		L.c = L.c.mul( hash( pid.add( seed ), 1.3 ).sub( .5 ).mul( o.vary * 2 ).add( 1 ) ).mul( m0.r.sub( .5 ).mul( .16 ).add( 1 ) );
-		L.r = L.r.mul( o.rough[ 0 ] ).add( o.rough[ 1 ] );
-		let metal = float( o.metal );
+		L.c = L.c.mul( hash( pid.add( seed ), 1.3 ).sub( .5 ).mul( own( o.vary * 2 ) ).add( 1 ) ).mul( m0.r.sub( .5 ).mul( .16 ).add( 1 ) );
+		L.r = L.r.mul( own( o.rough[ 0 ] ) ).add( own( o.rough[ 1 ] ) );
+		let metal = own( o.metal );
 
 		const vertical = float( 1 ).sub( abs( up ) ).clamp();
 
 		if ( o.wear > 0 || o.spots > 0 ) {
 
-			const near = o.wear > 0 ? float( 1 ).sub( edge.div( o.wear ) ).clamp() : float( 0 );
+			const near = o.wear > 0 ? float( 1 ).sub( edge.div( own( o.wear ) ) ).clamp() : float( 0 );
 			const field = near.mul( 1.05 ).add( m1.g.sub( .5 ).mul( .95 ) ).add( m1.a.sub( .5 ).mul( .22 ) ).add( grime.mul( .12 ) ).sub( .78 );
-			const blot = m0.g.mul( .55 ).add( m0.r.mul( .45 ) ).add( m1.a.sub( .5 ).mul( .16 ) ).sub( 1.02 - o.spots * .30 );
+			const blot = m0.g.mul( .55 ).add( m0.r.mul( .45 ) ).add( m1.a.sub( .5 ).mul( .16 ) ).sub( own( 1.02 - o.spots * .30 ) );
 			const f = max( field, blot );
 			const U = surf( o.under, metricUV, 1 );
 			const R = surf( 'rust', metricUV, 1 );
@@ -155,7 +160,7 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 			L.r = mix( L.r, float( .75 ), halo.mul( .5 ) );
 			// The lifted coating leaves a tiny step at the chip border.
 			L = blend( L, U, chip );
-			metal = mix( metal, float( o.under === 'steel' ? .85 : 0 ), chip );
+			metal = mix( metal, own( o.under === 'steel' ? .85 : 0 ), chip );
 
 		}
 
@@ -163,7 +168,7 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 
 			const R = surf( 'rust', metricUV.add( .37 ), 1.3 );
 			const f = m0.r.mul( .5 ).add( m1.g.mul( .5 ) ).add( grime.mul( .35 ) ).add( float( 1 ).sub( occ ).mul( .25 ) );
-			const t = smoothstep( 1.0 - o.rust, 1.22 - o.rust, f );
+			const t = smoothstep( own( 1.0 - o.rust ), own( 1.22 - o.rust ), f );
 			L = blend( L, R, t );
 			metal = metal.mul( t.oneMinus() );
 
@@ -171,21 +176,21 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 
 		if ( o.runs > 0 ) {
 
-			const st = vec2( metricUV.x.mul( .55 ), metricUV.y.mul( .21 ) ).mul( o.runScale ).add( pid.mul( 5.3 ) );
+			const st = vec2( metricUV.x.mul( .55 ), metricUV.y.mul( .21 ) ).mul( own( o.runScale ) ).add( pid.mul( 5.3 ) );
 			const run = texture( masks, st ).b.mul( .7 ).add( texture( masks, st.mul( 2.7 ) ).b.mul( .45 ) );
-			const t = run.mul( vertical ).mul( o.runs ).clamp();
+			const t = run.mul( vertical ).mul( own( o.runs ) ).clamp();
 			L.c = mix( L.c, L.c.mul( .38 ).add( col( lin( .20, .15, .11 ) ).mul( .30 ) ), t );
 			L.r = mix( L.r, float( .62 ), t.mul( .6 ) );
 
 		}
 
-		const dirtC = col( lin( ...o.dirtColor ) );
+		const dirtC = dye( o.dirtColor );
 
 		if ( o.dirt > 0 ) {
 
 			const recess = smoothstep( .92, .30, occ.add( m1.g.sub( .5 ).mul( .35 ) ) );
 			const greasy = smoothstep( .35, 1, grime.add( m1.g.sub( .5 ).mul( .5 ) ) );
-			const t = max( recess, greasy ).mul( o.dirt );
+			const t = max( recess, greasy ).mul( own( o.dirt ) );
 			L.c = mix( L.c, dirtC.mul( m1.a.mul( .5 ).add( .6 ) ), t.mul( .82 ) );
 			L.r = mix( L.r, mix( float( .92 ), float( .42 ), greasy ), t.mul( .8 ) );
 			metal = metal.mul( t.mul( .85 ).oneMinus() );
@@ -195,7 +200,7 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 		if ( o.splash > 0 ) {
 
 			// Track spray: brownest at the bottom, dying out in ragged tongues.
-			const t = smoothstep( o.splash, .1, positionWorld.y.add( m0.g.sub( .5 ).mul( o.splash * .9 ) ).add( m1.g.sub( .5 ).mul( .3 ) ) );
+			const t = smoothstep( own( o.splash ), .1, positionWorld.y.add( m0.g.sub( .5 ).mul( own( o.splash * .9 ) ) ).add( m1.g.sub( .5 ).mul( .3 ) ) );
 			L.c = mix( L.c, col( lin( .29, .235, .185 ) ).mul( m1.g.mul( .5 ).add( .7 ) ), t.mul( .72 ) );
 			L.r = mix( L.r, float( .9 ), t.mul( .8 ) );
 			metal = metal.mul( t.mul( .8 ).oneMinus() );
@@ -204,7 +209,7 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 
 		if ( o.dust > 0 ) {
 
-			const t = smoothstep( .55, .98, up ).mul( smoothstep( .25, .8, m0.g.mul( .6 ).add( m1.r.mul( .4 ) ) ) ).mul( o.dust );
+			const t = smoothstep( .55, .98, up ).mul( smoothstep( .25, .8, m0.g.mul( .6 ).add( m1.r.mul( .4 ) ) ) ).mul( own( o.dust ) );
 			L.c = mix( L.c, col( lin( .42, .385, .335 ) ), t );
 			L.r = mix( L.r, float( .92 ), t );
 			metal = metal.mul( t.oneMinus() );
@@ -224,7 +229,7 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 	function applyWet( L, upness, porous, m ) {
 
 		const w = env.wet.mul( smoothstep( .25, .9, upness ).mul( .75 ).add( .25 ) ).mul( smoothstep( .15, .75, m.r.mul( .7 ).add( m.g.mul( .3 ) ) ) );
-		L.c = L.c.mul( mix( float( 1 ), float( 1 - .48 * porous ), w ) );
+		L.c = L.c.mul( mix( float( 1 ), own( 1 - .48 * porous ), w ) );
 		L.r = mix( L.r, L.r.mul( .42 ), w.mul( .85 ) );
 
 	}
@@ -504,10 +509,10 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 
 		const mat = new THREE.MeshStandardNodeMaterial();
 		mat.name = name;
-		mat.colorNode = vec4( col( lin( ...base ) ), 1 );
+		mat.colorNode = vec4( dye( base ), 1 );
 		mat.roughnessNode = float( .3 );
 		mat.metalnessNode = float( 0 );
-		mat.emissiveNode = col( lin( ...c ) ).mul( power );
+		mat.emissiveNode = dye( c ).mul( own( power ) );
 		mat.userData.noShadow = true;
 		mat.userData.bake = { color: base, emit: c, power };
 		return lib[ name ] = mat;
@@ -702,13 +707,13 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 		const mat = new THREE.MeshStandardNodeMaterial( { side: THREE.DoubleSide } );
 		mat.name = name;
 		const t = fract( pid.mul( .82 ).add( seed.mul( .18 ) ) );
-		let c = mix( col( lin( ...a ) ), col( lin( ...b ) ), smoothstep( .15, .60, t ) );
-		c = mix( c, col( lin( ...c2 ) ), smoothstep( .62, .98, t ) );
+		let c = mix( dye( a ), dye( b ), smoothstep( .15, .60, t ) );
+		c = mix( c, dye( c2 ), smoothstep( .62, .98, t ) );
 		// Midrib, blotches, and a darker petiole end.
 		const vein = smoothstep( .10, .0, abs( uv().x.sub( .5 ) ) );
 		c = c.mul( hash( pid, 5.1 ).mul( .5 ).add( .75 ) ).mul( vein.mul( .18 ).add( 1 ) ).mul( extra.mul( .25 ).add( .8 ) );
 		mat.colorNode = vec4( c, 1 );
-		mat.roughnessNode = float( rough );
+		mat.roughnessNode = own( rough );
 		mat.metalnessNode = float( 0 );
 		mat.aoNode = occ;
 		// Light passing through the blade: sky from behind, plus sun where the baked visibility says it arrives.
@@ -718,7 +723,7 @@ export function createMaterials( S, masks, { gi, sun, mipBias = 0 } ) {
 		const vis = texture3D( gi.fogMap, p ).level( 0 ).a;
 		const sunT = env.sunColor.mul( back.dot( env.sunDir ).max( 0 ) ).mul( vis ).div( Math.PI );
 		mat.userData.bake = { color: a.map( ( v, i ) => ( v + b[ i ] ) / 2 ), twoSided: true };
-		mat.emissiveNode = c.mul( vec3( 1.25, 1.15, .45 ) ).mul( sky.mul( .6 ).add( sunT ) ).mul( trans ).mul( occ );
+		mat.emissiveNode = c.mul( vec3( 1.25, 1.15, .45 ) ).mul( sky.mul( .6 ).add( sunT ) ).mul( own( trans ) ).mul( occ );
 		return lib[ name ] = mat;
 
 	};
