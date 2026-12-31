@@ -3,7 +3,8 @@
 import * as THREE from 'three/webgpu';
 import { equirectUV, positionWorldDirection, texture, uniform, vec3 } from 'three/tsl';
 import { files } from './files.js';
-import { letGo, PHONE, REACH, SCALE } from './phone.js';
+import { letGo, PHONE, REACH, SCALE, SHADOWS } from './phone.js';
+import { poolBuffers } from './render/pool.js';
 import { createSun } from './render/sun.js';
 import { letGoOfSurface, loadSurface, loadSky, loadMasks } from './render/textures.js';
 import { GIVolume, farSunVisibility, loadRing, loadVolume, placeholderVolume, turned } from './render/gi.js';
@@ -11,7 +12,7 @@ import { createMaterials } from './render/materials.js';
 import { createPipeline } from './render/pipeline.js';
 import { createSubmit } from './render/submit.js';
 import { createWorld, loadAssets, SHADOW_LAYER, updateWorld } from './world/world.js';
-import { rear, rearAhead, tidyNursery } from './world/nursery.js';
+import { holdBack, rear, rearAhead, tidyNursery } from './world/nursery.js';
 
 export const Q = new URLSearchParams( location.search );
 export const flag = ( k, d ) => Q.has( k ) ? Q.get( k ) !== '0' : d;
@@ -20,6 +21,17 @@ export const HORIZON = .02;
 /** How bright that sky is shown, as a share of the light it gives: a full one would glare round everything in front of it. */
 export const BACKDROP = .2;
 export const SURFACES = [ 'concrete', 'slab', 'brick', 'rust', 'steel', 'paint', 'wood', 'asphalt', 'ground', 'ballast', 'stone', 'felt' ];
+
+/**
+ * Resolves when the graphics card has done all it was given. Safari cuts the connection to a card that falls 15 seconds behind, and may never say so:
+ * no answer for 20 seconds is an error.
+ */
+export const caughtUp = ( renderer ) => new Promise( ( done, fail ) => {
+
+	const late = setTimeout( () => fail( new Error( 'the graphics no longer answer' ) ), 20000 );
+	renderer.backend.device.queue.onSubmittedWorkDone().catch( () => {} ).then( () => { clearTimeout( late ); done(); } );
+
+} );
 
 const NO_PHONE = 'This phone or its browser can’t run the game yet. It needs a recent phone with Chrome on Android, or Safari on iOS 26 or later.';
 
@@ -54,6 +66,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 		throw new Error( lacks );
 
 	}
+	const pool = PHONE && flag( 'pool', true ) ? poolBuffers( renderer.backend.device ) : null;
 	renderer.info.autoReset = false;
 	// Phones take the graphics card away from a page that asks too much of it, or that was in the background for long.
 	const lost = renderer.onDeviceLost;
@@ -64,7 +77,9 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	const wanted = [ ...SURFACES, ...extra ];
 	const count = ( v ) => ( loading.to( .02 + .43 * ++ got / ( wanted.length + 3 + names.length ), 'Loading materials and models' ), v );
 	// Where memory is short, textures go to the graphics card one by one as they arrive, and the page keeps nothing of them.
-	const send = ( s ) => { if ( PHONE ) letGoOfSurface( s, ( t ) => renderer.initTexture( t ) ); return s; };
+	// The next one waits until the last has arrived: until then there are two or three copies of each.
+	let turn = Promise.resolve();
+	const send = ( s ) => PHONE ? turn = turn.then( () => { letGoOfSurface( s, ( t ) => renderer.initTexture( t ) ); return caughtUp( renderer ); } ).then( () => s ) : s;
 	const [ surfaces, sky, masks, baked, assets ] = await Promise.all( [
 		Promise.all( wanted.map( ( s ) => loadSurface( s, small.includes( s ) ).then( send ).then( count ) ) ).then( a => Object.fromEntries( a.map( s => [ s.name, s ] ) ) ),
 		loadSky().then( count ), loadMasks().then( count ), ( typeof volume === 'number' ? loadRing( volume ) : volume && flag( 'gi', true ) ? loadVolume( volume ) : Promise.resolve( null ) ).then( count ), loadAssets( names, count )
@@ -81,7 +96,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	const sun = createSun( new THREE.Color().setRGB( ...sky.meta.sunColor ), 3.1 ), sunDir = new THREE.Vector3( ...sky.meta.sun ).normalize();
 	sun.position.copy( sunDir ).multiplyScalar( 100 );
 	sun.castShadow = true;
-	sun.shadow.mapSize.setScalar( + Q.get( 'shadows' ) || ( PHONE ? 1024 : 2048 ) );
+	sun.shadow.mapSize.setScalar( + Q.get( 'shadows' ) || ( PHONE ? SHADOWS : 2048 ) );
 	for ( let i = 0; i < sun.shadow.getViewportCount(); i ++ ) sun.shadow.getCamera( i ).layers.set( SHADOW_LAYER );
 	sun.shadow.camera.far = 110;
 	sun.shadow.bias = - .00012;
@@ -104,7 +119,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	if ( Q.has( 'mirror' ) ) feat.mirror = Q.get( 'mirror' ).split( ',' ).map( Number );
 	if ( Q.has( 'view' ) ) feat.view = Q.get( 'view' );
 	if ( Q.has( 'taa' ) ) feat.taa = Object.fromEntries( Q.get( 'taa' ).split( ',' ).map( ( p ) => p.split( ':' ) ).map( ( [ k, v ] ) => [ k, + v ] ) );
-	const pipe = createPipeline( renderer, scene, camera, { gi, sun, sky: sky.texture, scale, features: feat } );
+	const pipe = createPipeline( renderer, scene, camera, { gi, sun, sky: sky.texture, scale, features: feat, caughtUp: () => caughtUp( renderer ) } );
 
 	let time = 0, resized = 0;
 	const engine = {
@@ -112,6 +127,9 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 		before: [],
 		/** Phones: what gets the rest of the world ready while the game goes on, see world/nursery.js. */
 		nursery: null,
+		/** Phones: counts of small buffers, see render/pool.js. */
+		pool,
+		caughtUp: () => caughtUp( renderer ),
 		THREE, renderer, submit, scene, camera, sun, sky: sky.texture, gi, M, world, worlds: [ world ], assets, pipe,
 
 		/** Draw one frame. */
@@ -122,7 +140,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 			renderer.info.reset();
 			if ( engine.nursery ) tidyNursery( engine.nursery, world );
 			for ( const w of engine.worlds ) updateWorld( w, camera.position, camera );
-			if ( engine.nursery ) if ( engine.nursery.most > 0 ) rear( engine.nursery, world, camera.position, dt ); else rearAhead( engine.nursery, world, camera.position );
+			if ( engine.nursery ) if ( engine.nursery.most === 0 ) rearAhead( engine.nursery, world, camera.position ); else if ( engine.nursery.most < Infinity || ! holdBack( engine.nursery, world ) ) rear( engine.nursery, world, camera.position, dt );
 			for ( const o of scene.children ) if ( ! o.placed ) o.updateMatrixWorld();
 			// The images of the new size appear in the course of a frame, some of them a frame later.
 			if ( resized ) resized --, pipe.renew();
@@ -130,14 +148,14 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 
 		},
 
-		/** Everything is on the graphics card: let go of the page's own copies, if memory is short. Returns how many bytes that was. */
-		lighten() {
+		/** Everything goes to the graphics card now, and the page's own copies go, if memory is short. Returns how many bytes that was. */
+		async lighten() {
 
 			if ( ! PHONE || ! flag( 'lighten', true ) ) return 0;
 			const drawn = new Set(), sent = renderer._attributes, [ VERTEX, INDEX ] = [ 1, 2 ];
 			scene.traverse( ( o ) => { if ( o.isMesh ) drawn.add( o.geometry ); } );
 			for ( const w of engine.worlds ) w.shadowGeo = {};
-			return letGo( drawn, Object.values( assets ).flatMap( ( l ) => [ ...l.flat(), ...( l.far ?? [] ) ] ).map( ( p ) => p.geometry ), ( a, index ) => sent.update( a, index ? INDEX : VERTEX ) );
+			return letGo( drawn, Object.values( assets ).flatMap( ( l ) => [ ...l.flat(), ...( l.far ?? [] ) ] ).map( ( p ) => p.geometry ), ( a, index ) => sent.update( a, index ? INDEX : VERTEX ), () => caughtUp( renderer ) );
 
 		},
 

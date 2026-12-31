@@ -107,8 +107,11 @@ The same page runs on phones and tablets, best held upright: tap to start, swipe
 It needs WebGPU: Chrome on a recent Android phone, or Safari on iOS 26. `src/phone.js` decides what a phone is and holds every number that differs:
 textures of half the size, models with fewer triangles and without their finest level, smaller shadow maps, no ambient occlusion pass, mirroring or
 motion blur, and a picture of at most 900,000 pixels that gets smaller if the phone is still too slow. Everything on the graphics card is dropped from the page.
-It also starts with less: materials of one kind share a shader (202 instead of 533), the driver gets 24 at a time, and only what the first picture shows is got
-ready before the start. `src/world/nursery.js` does the rest on the title screen. Shaders that never finish leave plain grey surfaces instead of holding up the game.
+Phones also start in small steps. In Safari all graphics work happens in another process, which is cut off if it falls 15 seconds behind or runs out of memory.
+So materials of one kind share a shader (about 200 instead of 533), the driver gets eight at a time, and the page waits for the graphics card after every step
+(`src/render/inTurn.js`, `caughtUp` in `src/engine.js`). Small buffers are slots of a few large ones (`src/render/pool.js`), and only what the first picture shows
+is got ready before the start; `src/world/nursery.js` does what is near on the title screen. If the start fails all the same, the page loads again by itself with
+`?lighter=1`: smaller textures, shadows and picture. If that fails too, it says how far it got.
 `?phone=1` shows that version on a computer, `?phone=0` the full one on a phone. Browsers offer WebGPU only over HTTPS or on `localhost`, so a phone
 cannot open the address of `npm run dev` in the local network; use a published copy, or `adb reverse tcp:5199 tcp:5199` with a cable.
 

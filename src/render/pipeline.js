@@ -54,7 +54,7 @@ function atSceneScale( node, scale ) {
 
 }
 
-export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale = .75, features = {} } ) {
+export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale = .75, features = {}, caughtUp = async () => {} } ) {
 
 	const F = { ao: true, ssr: true, fog: true, aa: true, bloom: true, dof: false, blur: true, grade: true, upscale: true, sharpen: true, once: true, mirror: [ .5, .64 ], steps: 14, haze: null, view: null, ...features };
 	const U = {
@@ -446,14 +446,24 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 
 			};
 			const giveUp = () => { for ( const job of open ) job.late = job.data.error = true; open.clear(); busy.clear(); feed(); };
-			b.draw = () => {};
+			b.draw = b.beginBundle = b.finishBundle = b.addBundle = () => {};		// nothing is drawn, so nothing needs to be recorded either
+			let was = 0;
+			// With few at once, most of what a frame has asked for is finished before the next one, and counted as it gets there.
+			const paced = most < Infinity, body = paced ? .98 : .8;
 			try {
 
 				for ( const share of parts ) {
 
 					this.render( 0 );
-					await onProgress( share * .8 );
-					await down( most );
+					if ( paced ) {
+
+						const all = open.size;
+						await onProgress( was * body );
+						await down( most >> 1, () => { onProgress( ( was + ( share - was ) * ( 1 - open.size / Math.max( 1, all ) ) ) * body ); } );
+						await caughtUp();
+						was = share;
+
+					} else await onProgress( share * body );
 
 				}
 
@@ -461,10 +471,10 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 
 				delete u.createRenderPipeline;
 				delete device.createRenderPipelineAsync;
-				delete b.draw;
+				for ( const k of [ 'draw', 'beginBundle', 'finishBundle', 'addBundle' ] ) delete b[ k ];
 
 			}
-			await down( 0, () => { onProgress( 1 - .2 * open.size / jobs.length ); } );
+			await down( 0, () => { onProgress( 1 - ( 1 - body ) * open.size / jobs.length ); } );
 			giveUp();
 			// The frames above left nothing behind that could be built on, and what they recorded is empty.
 			this.renew();

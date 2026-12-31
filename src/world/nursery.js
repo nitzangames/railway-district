@@ -1,34 +1,41 @@
-// Phones: a few new things in every frame. Whatever is drawn for the first time costs time and memory (buffers, bindings, a place in the recordings), and
-// the line consists of eighteen thousand meshes. Getting all of them ready before the start took a slow processor most of a minute. So the start only
-// waits for what its first picture shows, and the rest is got ready here before it comes up: first what is down already, nearest first, then what
-// is in store. A thing is got ready by drawing it. Nobody sees that: at any other distance than its own, a detail level leaves out all its pixels
-// (`dissolve` in render/materials.js), and what is in store is drawn far below the ground. During a run most things come
-// up a few at a time anyway. Only where a far copy is about to give way to hundreds of pieces, those are got ready while it still stands.
-import { levelsAt, moveBlock, nearSlice, showBlock, untilNear } from './world.js';
+// Phones: a few new things in every frame. Whatever is drawn for the first time costs time and memory (bindings, a place in the recordings), and the
+// line consists of eighteen thousand meshes. So the start only waits for what its first picture shows, and even that comes a part at a time. On the
+// title screen what is near gets ready, nearest first. A thing is got ready by drawing it. Nobody sees that: at any other distance than its own, a
+// detail level leaves out all its pixels (`dissolve` in render/materials.js). During a run most things come up a few at a time anyway. Only where a
+// far copy is about to give way to hundreds of pieces, those are got ready while it still stands.
+import { levelsAt, nearSlice, untilNear } from './world.js';
 
-const BELOW = - 3000, FEW = 6, MANY = 40;
+const FEW = 6, MANY = 40;
 /** Farther than this nothing is seen, so a detail level that would begin there never is. */
 const HORIZON = 300;
+/** Metres around the start in which everything is got ready. Beyond that it is not worth the memory. */
+const NEARBY = 100;
 /** During a run: how many metres before its far copy gives way a block is looked at, and meshes for one frame. */
 const AHEAD = 45, RUNNING = 10;
+/** Behind the loading screen: meshes that may come on show for the first time in one frame. */
+const FIRST = 120;
 
 export function createNursery( world ) {
 
-	const { block: B, slice: S, chunk: C, blockCount, sliceCount, chunkCount } = world, blockOf = new Int32Array( sliceCount ), chunksOf = Array.from( { length: sliceCount }, () => [] ), born = new Uint8Array( chunkCount ), ready = new Uint8Array( sliceCount ), farReady = new Uint8Array( blockCount ), pieces = new Uint8Array( sliceCount );
+	const { block: B, chunk: C, blockCount, sliceCount, chunkCount } = world, blockOf = new Int32Array( sliceCount ), chunksOf = Array.from( { length: sliceCount }, () => [] );
 	for ( let b = 0; b < blockCount; b ++ ) {
 
 		for ( let s = B.sliceFrom[ b ]; s < B.sliceTo[ b ]; s ++ ) blockOf[ s ] = b;
 		for ( let c = B.chunkFrom[ b ]; c < B.chunkTo[ b ]; c ++ ) chunksOf[ C.slice[ c ] ].push( c );
-		if ( B.farAt[ b ] === 0 ) farReady[ b ] = 1;
 
 	}
-	const nursery = {
+	return {
 		/** Meshes at most in one frame. 0: none for now. Infinity: as many as go while the loading screen is up. */
 		most: Infinity,
-		few: FEW, left: sliceCount, blockOf, chunksOf, born, ready, farReady, pieces,
-		shown: [], guest: - 1
+		/** Everything nearby is ready. */
+		idle: false,
+		/** Something is not on show yet that should be. */
+		held: true,
+		few: FEW, blockOf, chunksOf,
+		born: new Uint8Array( chunkCount ),			// levels that have been drawn, one bit each
+		ready: new Uint8Array( sliceCount ), pieces: new Uint8Array( sliceCount ), seen: new Uint8Array( sliceCount ), farSeen: new Uint8Array( blockCount ),
+		shown: []									// chunks that are only on show to get them ready
 	};
-	return nursery;
 
 }
 
@@ -41,9 +48,9 @@ function needed( { chunk: C, reach }, c, level, room ) {
 }
 
 /** Before the world decides what to show: take back what was only shown to get it ready. */
-export function tidyNursery( nursery, world ) {
+export function tidyNursery( { shown }, world ) {
 
-	const { block: B, slice: S, chunk: C, chunkLevels, sliceGroup } = world, { shown } = nursery;
+	const { slice: S, chunk: C, chunkLevels, sliceGroup } = world;
 	for ( let i = 0; i < shown.length; i ++ ) {
 
 		const c = shown[ i ], s = C.slice[ c ];
@@ -54,23 +61,41 @@ export function tidyNursery( nursery, world ) {
 
 	}
 	shown.length = 0;
-	// (Unless it has been fetched from the store in the meantime.)
-	if ( nursery.guest >= 0 && B.y[ nursery.guest ] === BELOW ) showBlock( world, nursery.guest, false );
-	nursery.guest = - 1;
 
 }
 
-/** After that: show some of what has never been drawn. dt: how long the last frame took. */
+/** Behind the loading screen, after the world has decided: let only a part of what is new be drawn. Returns whether something had to wait. */
+export function holdBack( nursery, { block: B, chunk: C, blockCount, sliceGroup, farGroup, chunkLevels } ) {
+
+	const { seen, farSeen, chunksOf } = nursery;
+	let budget = FIRST;
+	nursery.held = false;
+	const pass = ( done, i, group, count ) => {
+
+		if ( done[ i ] === 1 || group === undefined || ! group.visible ) return;
+		if ( budget > 0 ) { done[ i ] = 1; budget -= count(); } else { group.visible = false; nursery.held = true; }
+
+	};
+	for ( let b = 0; b < blockCount; b ++ ) {
+
+		if ( B.on[ b ] === 0 ) continue;
+		pass( farSeen, b, farGroup[ b ], () => farGroup[ b ].children.length );
+		for ( let s = B.sliceFrom[ b ]; s < B.sliceTo[ b ]; s ++ ) pass( seen, s, sliceGroup[ s ], () => chunksOf[ s ].reduce( ( n, c ) => n + chunkLevels[ c ].reduce( ( k, l ) => k + ( l.visible ? l.children.length : 0 ), 0 ), 0 ) );
+
+	}
+	return nursery.held;
+
+}
+
+/** Show some of what has never been drawn, nearest first. dt: how long the last frame took. */
 export function rear( nursery, world, { x, y, z }, dt ) {
 
-	if ( nursery.left === 0 || nursery.most === 0 ) return;
-	const { block: B, blockCount, sliceCount } = world, { ready, farReady, blockOf } = nursery;
+	const { block: B, sliceCount } = world, { ready, blockOf } = nursery;
 	nursery.few = dt > 1 / 28 ? Math.max( FEW, nursery.few * .8 ) : Math.min( MANY, nursery.few + .5 );
-	let budget = nursery.most === Infinity ? 2 * MANY : Math.min( nursery.few, nursery.most );
+	let budget = Math.min( nursery.few, nursery.most );
 	while ( budget > 0 ) {
 
-		// The nearest of what is down.
-		let best = - 1, least = Infinity;
+		let best = - 1, least = NEARBY;
 		for ( let s = 0; s < sliceCount; s ++ ) {
 
 			if ( ready[ s ] || B.on[ blockOf[ s ] ] === 0 ) continue;
@@ -78,42 +103,17 @@ export function rear( nursery, world, { x, y, z }, dt ) {
 			if ( d < least ) { least = d; best = s; }
 
 		}
-		if ( best < 0 ) {
-
-			for ( let b = 0; b < blockCount; b ++ ) if ( B.on[ b ] === 1 && ! farReady[ b ] ) { budget -= bringFar( nursery, world, b ); if ( budget <= 0 ) return; }
-			// Then one block after another from the store, from the end, where the next one will be taken from.
-			if ( nursery.guest >= 0 ) return;
-			let b = blockCount - 1;
-			for ( ; b >= 0; b -- ) if ( B.on[ b ] === 0 && ( ! farReady[ b ] || waits( nursery, world, b ) ) ) break;
-			if ( b < 0 ) { if ( ! ready.includes( 0 ) && ! farReady.includes( 0 ) ) nursery.left = 0; return; }
-			nursery.guest = b;
-			moveBlock( world, b, 0, BELOW, 0 );
-			showBlock( world, b, true );
-			continue;
-
-		}
+		nursery.idle = best < 0;
+		if ( best < 0 ) return;
 		budget -= bring( nursery, world, best, budget );
 
 	}
 
 }
 
-function waits( { ready }, { block: B }, b ) { for ( let s = B.sliceFrom[ b ]; s < B.sliceTo[ b ]; s ++ ) if ( ! ready[ s ] ) return true; return false; }
-
-function bringFar( { farReady }, { farGroup }, b ) {
-
-	const g = farGroup[ b ];
-	farReady[ b ] = 1;
-	if ( g.visible ) return 0;
-	g.visible = g.needsUpdate = true;
-	return g.children.length;
-
-}
-
 /** Instead of that during a run. */
 export function rearAhead( nursery, world, { x, y, z } ) {
 
-	if ( nursery.left === 0 ) return;
 	const { block: B, blockCount } = world, { ready, pieces } = nursery;
 	let budget = RUNNING;
 	for ( let b = 0; b < blockCount; b ++ ) {

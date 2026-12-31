@@ -1,7 +1,7 @@
 // Loads tool-time textures: BC7 colour+height, BC5 normal XY, BC5 roughness+occlusion, each with a full mip chain.
 import * as THREE from 'three/webgpu';
 import { files } from '../files.js';
-import { HALVED, HALVED_SMALL, PHONE } from '../phone.js';
+import { HALVED, HALVED_SMALL, LIGHTER, PHONE } from '../phone.js';
 
 /** leave: how many of the largest sizes to leave out. */
 function compressed( buffer, offset, meta, format, srgb, leave = 0 ) {
@@ -21,7 +21,7 @@ function compressed( buffer, offset, meta, format, srgb, leave = 0 ) {
 
 }
 
-/** Four bytes per texel, for phones, which have other block formats than computers. */
+/** Four bytes per texel, for phones, which have other block formats than computers. On a second try without the largest size. */
 function plainTexels( buffer, offset, meta, srgb ) {
 
 	const mips = [];
@@ -31,7 +31,8 @@ function plainTexels( buffer, offset, meta, srgb ) {
 		offset += size * size * 4;
 
 	}
-	const t = new THREE.DataTexture( mips[ 0 ].data, meta.size, meta.size, THREE.RGBAFormat );
+	if ( LIGHTER ) mips.shift();
+	const t = new THREE.DataTexture( mips[ 0 ].data, mips[ 0 ].width, mips[ 0 ].width, THREE.RGBAFormat );
 	t.mipmaps = mips;
 	return tiled( t, srgb );
 

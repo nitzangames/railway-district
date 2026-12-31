@@ -1,11 +1,12 @@
 // The Game: owns Balance (sim/balance.js), GameData and MetaData, and runs the one loop: read input, let the rules work on the data, show the data.
 import { createLoading } from '../loading.js';
 import { createEngine, Q } from '../engine.js';
-import { AT_ONCE, PHONE } from '../phone.js';
+import { AT_ONCE, LIGHTER, PHONE } from '../phone.js';
 import { PICKUP_SURFACES } from '../render/materials.js';
 import { SLOTS, updateLine } from '../world/line.js';
 import { createNursery } from '../world/nursery.js';
-import { everyLevel } from '../world/world.js';
+import { everyLevel, showBlock } from '../world/world.js';
+import { inTurn } from '../render/inTurn.js';
 import { loadPerson, PERSON_SURFACES } from '../character/person.js';
 import { allocateGameData, STATE } from '../sim/gameData.js';
 import { STRETCHES } from '../sim/balance.js';
@@ -19,7 +20,7 @@ import { createLeaderboard } from './leaderboard.js';
 import { cheer, clearSound, createSound, fetchSounds, giveSounds, openSound, readySound, sleepSound, switchSound, updateSound, wakeSound } from './sound.js';
 import { keepRun, keepSound, loadMetaData } from './metaData.js';
 
-const auto = Q.has( 'auto' ), fixed = Q.has( 'w' ), loading = createLoading( ! auto );
+const auto = Q.has( 'auto' ), fixed = Q.has( 'w' ), loading = createLoading( ! auto, PHONE, PHONE && ! LIGHTER ? () => { const u = new URL( location.href ); u.searchParams.set( 'lighter', '1' ); location.replace( u ); } : null );
 const fit = createFit( () => engine.resize() );
 const sounds = ! auto || Q.has( 'sound' ) ? fetchSounds() : null;
 const [ engine, runner, watchman ] = await Promise.all( [
@@ -160,16 +161,28 @@ function setCamera( name ) {
 
 }
 
+/** Phones: first all that is not the line, then the line, a few materials at a time. */
+function *littleByLittle() {
+
+	const down = [ ...world.block.on.slice( 0, world.blockCount ).keys() ].filter( ( b ) => world.block.on[ b ] === 1 );
+	for ( const b of down ) showBlock( world, b, false );
+	for ( const share of inTurn( engine.scene, ( o ) => o.placed || ! o.visible ) ) yield .45 * share;
+	for ( const b of down ) showBlock( world, b, true );
+	for ( const share of everyLevel( world, false ) ) yield .45 + .55 * share;
+
+}
+
 // Build every pipeline and every draw that can come up now, not when it comes up. (Phones: every pipeline now, the draws in the course of time.)
 await loading.to( .5, 'Preparing the graphics' );
 reset();
 engine.worlds = [];
 showAll( board, true );
-await pipe.compile( ( share ) => loading.to( .5 + .46 * share, `Preparing the graphics: ${Math.round( 100 * share )} %`, .6 ), everyLevel( world, ! PHONE ), PHONE ? { most: AT_ONCE } : {} );
+await pipe.compile( ( share ) => loading.to( .5 + .4 * share, `Preparing the graphics: ${Math.round( 100 * share )} %`, .6 ), PHONE ? littleByLittle() : everyLevel( world ), PHONE ? { most: AT_ONCE } : {} );
 engine.worlds = [ world ];
 if ( PHONE ) engine.nursery = createNursery( world );
 showAll( board, false );
-engine.lighten();
+await loading.to( .9, 'Setting everything up' );
+await engine.lighten();
 reset();
 // (Nobody shall wait long for the sound. It can still join in later.)
 if ( sounds ) { giveSounds( sound, await Promise.race( [ sounds, new Promise( ( r ) => setTimeout( r, 5000, null ) ) ] ) ); if ( ! sound.bank ) sounds.then( ( bank ) => giveSounds( sound, bank ) ); }
@@ -193,21 +206,30 @@ if ( ! auto ) {
 	addEventListener( 'blur', () => { if ( gd.state === STATE.RUN && ! paused ) pause(); } );
 	if ( ! fixed ) addEventListener( 'resize', () => { fit.again(); engine.resize(); } );
 	if ( Q.has( 'pilot' ) ) playing = pilot;
-	let last = performance.now(), settle = 40;
+	const SETTLE = PHONE ? 24 : 40;
+	let last = performance.now(), settle = SETTLE, behind = false;
 	renderer.setAnimationLoop( ( t ) => {
 
+		if ( behind ) return;
 		const real = ( t - last ) / 1000, dt = Math.min( .1, Math.max( 0, real ) );
 		last = t;
 		obey( input );
 		step( dt );
 		// Phones get the rest of the line ready while nothing is going on. That makes frames late, so the size of the picture is settled before, and not judged by them.
-		const rears = engine.nursery !== null && engine.nursery.left > 0 && ( gd.state === STATE.READY || gd.state === STATE.OVER && over > 3 || paused ) && ( fixed || fit.calm );
+		const rears = engine.nursery !== null && ! engine.nursery.idle && ( gd.state === STATE.READY || gd.state === STATE.OVER && over > 3 || paused ) && ( fixed || fit.calm );
 		if ( engine.nursery ) engine.nursery.most = settle > 0 ? Infinity : rears ? 40 : 0;
 		engine.frame( dt );
-		if ( settle > 0 ) { if ( -- settle === 0 ) loading.done(); } else if ( ! fixed && ! rears ) fit.frame( real );
+		if ( settle > 0 ) {
+
+			// Behind the loading screen a phone may catch up with every frame before it gets the next. What waits its turn has to be on show before it goes.
+			if ( PHONE ) { behind = true; engine.caughtUp().then( () => { behind = false; } ); }
+			if ( ! engine.nursery?.held ) { settle --; loading.to( 1 - .06 * settle / SETTLE ); }
+			if ( settle === 0 ) loading.done();
+
+		} else if ( ! fixed && ! rears ) fit.frame( real );
 
 	} );
-	loading.to( 1, 'Ready' );
+	if ( ! PHONE ) loading.to( 1, 'Ready' );
 	if ( leaders ) ask( leaders.top(), null, null );
 
 }
