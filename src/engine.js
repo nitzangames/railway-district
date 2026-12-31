@@ -70,7 +70,12 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	renderer.info.autoReset = false;
 	// Phones take the graphics card away from a page that asks too much of it, or that was in the background for long.
 	const lost = renderer.onDeviceLost;
-	renderer.onDeviceLost = ( info ) => { lost.call( renderer, info ); loading.lost( PHONE ? 'The phone has taken the graphics away, perhaps to save memory. Closing other apps may help. Tap to load the game again.' : 'The connection to the graphics card was lost. Click to load the page again.' ); };
+	let gone = null;
+	renderer.onDeviceLost = ( info ) => { lost.call( renderer, info ); if ( gone ) return gone( `lost: ${info.reason}, ${info.message}` ); loading.lost( PHONE ? 'The phone has taken the graphics away, perhaps to save memory. Closing other apps may help. Tap to load the game again.' : 'The connection to the graphics card was lost. Click to load the page again.' ); };
+	// three keeps quiet about a device that was "destroyed". Nobody does that here, but Safari may call it that when its graphics process has died.
+	let leaving = false;
+	for ( const [ e, v ] of [ [ 'pagehide', true ], [ 'pageshow', false ] ] ) addEventListener( e, () => { leaving = v; } );
+	renderer.backend.device.lost.then( ( { reason, message } ) => { if ( reason === 'destroyed' && ! leaving ) renderer.onDeviceLost( { api: 'WebGPU', message: message || 'none', reason } ); } );
 	const submit = flag( 'freeze', true ) ? createSubmit( renderer ) : { invalidate() {} };
 
 	let got = 0;
@@ -130,6 +135,8 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 		/** Phones: counts of small buffers, see render/pool.js. */
 		pool,
 		caughtUp: () => caughtUp( renderer ),
+		/** f( why ): called instead of the message of the loading screen when the device is lost. */
+		onGone( f ) { gone = f; },
 		THREE, renderer, submit, scene, camera, sun, sky: sky.texture, gi, M, world, worlds: [ world ], assets, pipe,
 
 		/** Draw one frame. */

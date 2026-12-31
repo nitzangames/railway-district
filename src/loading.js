@@ -51,16 +51,17 @@ export function createLoading( enabled, touch = false, again = null ) {
 	addEventListener( 'unhandledrejection', ( e ) => broken( e.reason?.message ?? e.reason ) );
 	return {
 		fail,
-		/** The picture is gone for good, perhaps long after the start: say so, and load again at a touch or a click. */
-		lost( message ) {
+		/** The picture is gone for good, perhaps long after the start: say so, and load again at a touch or a click. details: for whoever has to find out why. */
+		lost( message, details = '' ) {
 
 			if ( ! over && retry ) return broken( message );
 			fail( message );
 			root.classList.remove( 'gone' );
 			root.classList.add( 'failed' );
 			text.textContent = message;
+			if ( details ) text.append( Object.assign( document.createElement( 'small' ), { textContent: details } ) );
 			document.body.append( root );
-			reload();
+			root.addEventListener( 'click', () => retry ? retry() : location.reload() );
 
 		},
 		/** Move to a share of the whole (0..1) within some seconds. Resolves once the browser has drawn it. */

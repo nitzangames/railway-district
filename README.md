@@ -112,6 +112,9 @@ So materials of one kind share a shader (about 200 instead of 533), the driver g
 (`src/render/inTurn.js`, `caughtUp` in `src/engine.js`). Small buffers are slots of a few large ones (`src/render/pool.js`), and only what the first picture shows
 is got ready before the start; `src/world/nursery.js` does what is near on the title screen. If the start fails all the same, the page loads again by itself with
 `?lighter=1`: smaller textures, shadows and picture. If that fails too, it says how far it got.
+In play, no more than two pictures are on their way to the graphics card (`src/render/pulse.js`). Most versions of Safari do not hold a page back that asks for more than
+the phone can draw; the queue grows, and work that has waited for three seconds counts as hung and ends the graphics while the game goes on. The same file checks every few
+seconds that pictures still arrive. If not, the game stops and says why, and a tap loads it again with less detail.
 `?phone=1` shows that version on a computer, `?phone=0` the full one on a phone. Browsers offer WebGPU only over HTTPS or on `localhost`, so a phone
 cannot open the address of `npm run dev` in the local network; use a published copy, or `adb reverse tcp:5199 tcp:5199` with a cable.
 

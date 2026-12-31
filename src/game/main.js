@@ -7,6 +7,7 @@ import { SLOTS, updateLine } from '../world/line.js';
 import { createNursery } from '../world/nursery.js';
 import { everyLevel, showBlock } from '../world/world.js';
 import { inTurn } from '../render/inTurn.js';
+import { createPulse } from '../render/pulse.js';
 import { loadPerson, PERSON_SURFACES } from '../character/person.js';
 import { allocateGameData, STATE } from '../sim/gameData.js';
 import { STRETCHES } from '../sim/balance.js';
@@ -207,10 +208,19 @@ if ( ! auto ) {
 	if ( ! fixed ) addEventListener( 'resize', () => { fit.again(); engine.resize(); } );
 	if ( Q.has( 'pilot' ) ) playing = pilot;
 	const SETTLE = PHONE ? 24 : 40;
-	let last = performance.now(), settle = SETTLE, behind = false;
+	let last = performance.now(), settle = SETTLE, behind = false, began = 0;
+	const gone = ( why ) => {
+
+		renderer.setAnimationLoop( null );
+		sleepSound( sound, true );
+		loading.lost( 'The phone has stopped drawing the game. Tap to load it again, with a little less detail.', `${why} (${Math.round( ( performance.now() - began ) / 1000 )} s after the start, ${Math.round( distance( gd ) )} m, ${renderer.domElement.width} × ${renderer.domElement.height})` );
+
+	};
+	const pulse = PHONE ? createPulse( renderer.backend.device, gone ) : null;
+	if ( PHONE ) engine.onGone( gone );
 	renderer.setAnimationLoop( ( t ) => {
 
-		if ( behind ) return;
+		if ( behind || settle === 0 && pulse?.full( t ) ) return;
 		const real = ( t - last ) / 1000, dt = Math.min( .1, Math.max( 0, real ) );
 		last = t;
 		obey( input );
@@ -218,15 +228,15 @@ if ( ! auto ) {
 		// Phones get the rest of the line ready while nothing is going on. That makes frames late, so the size of the picture is settled before, and not judged by them.
 		const rears = engine.nursery !== null && ! engine.nursery.idle && ( gd.state === STATE.READY || gd.state === STATE.OVER && over > 3 || paused ) && ( fixed || fit.calm );
 		if ( engine.nursery ) engine.nursery.most = settle > 0 ? Infinity : rears ? 40 : 0;
-		engine.frame( dt );
+		if ( pulse && settle === 0 ) { try { engine.frame( dt ); pulse.drawn(); } catch ( e ) { console.error( e ); pulse.failed( e ); } } else engine.frame( dt );
 		if ( settle > 0 ) {
 
 			// Behind the loading screen a phone may catch up with every frame before it gets the next. What waits its turn has to be on show before it goes.
 			if ( PHONE ) { behind = true; engine.caughtUp().then( () => { behind = false; } ); }
 			if ( ! engine.nursery?.held ) { settle --; loading.to( 1 - .06 * settle / SETTLE ); }
-			if ( settle === 0 ) loading.done();
+			if ( settle === 0 ) { loading.done(); began = performance.now(); }
 
-		} else if ( ! fixed && ! rears ) fit.frame( real );
+		} else if ( ! fixed && ! rears ) fit.frame( real, pulse?.held() );
 
 	} );
 	if ( ! PHONE ) loading.to( 1, 'Ready' );
