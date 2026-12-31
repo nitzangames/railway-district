@@ -213,7 +213,7 @@ if ( ! auto ) {
 
 		renderer.setAnimationLoop( null );
 		sleepSound( sound, true );
-		loading.lost( 'The phone has stopped drawing the game. Tap to load it again, with a little less detail.', `${why} (${Math.round( ( performance.now() - began ) / 1000 )} s after the start, ${Math.round( distance( gd ) )} m, ${renderer.domElement.width} × ${renderer.domElement.height})` );
+		loading.lost( 'The phone has stopped drawing the game. Tap to load it again, with a little less detail.', `${why} (${Math.round( ( performance.now() - began ) / 1000 )} s after the start, ${Math.round( distance( gd ) )} m, ${renderer.domElement.width} × ${renderer.domElement.height}${LIGHTER ? ', less detail' : ''}, ${navigator.userAgent.match( /Version\/[\d.]+|Chrome\/\d+/ )?.[ 0 ] ?? 'app'})` );
 
 	};
 	const pulse = PHONE ? createPulse( renderer.backend.device, gone ) : null;

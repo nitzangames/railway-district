@@ -5,6 +5,7 @@ import { equirectUV, positionWorldDirection, texture, uniform, vec3 } from 'thre
 import { files } from './files.js';
 import { letGo, PHONE, REACH, SCALE, SHADOWS } from './phone.js';
 import { poolBuffers } from './render/pool.js';
+import { tapeBundles } from './render/tape.js';
 import { createSun } from './render/sun.js';
 import { letGoOfSurface, loadSurface, loadSky, loadMasks } from './render/textures.js';
 import { GIVolume, farSunVisibility, loadRing, loadVolume, placeholderVolume, turned } from './render/gi.js';
@@ -66,7 +67,9 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 		throw new Error( lacks );
 
 	}
+	const tapes = PHONE && flag( 'tape', true ) ? tapeBundles( renderer.backend.device ) : null;
 	const pool = PHONE && flag( 'pool', true ) ? poolBuffers( renderer.backend.device ) : null;
+	if ( tapes && pool ) tapes.where = pool.where;
 	renderer.info.autoReset = false;
 	// Phones take the graphics card away from a page that asks too much of it, or that was in the background for long.
 	const lost = renderer.onDeviceLost;

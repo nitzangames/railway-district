@@ -1,6 +1,7 @@
 // Phones: a few large buffers instead of tens of thousands of small ones. Every draw has buffers of its own for its place and its numbers, most of them
 // smaller than 300 bytes. In Safari each is an object in another process, and so is every write to it. Here a small buffer is a slot in a page.
 // What is written to slots is collected and sent before the next submit, which is when the graphics card would look at it anyway.
+// Index buffers stay out of it: after a write, Safari has the graphics card check all indices of that buffer again.
 const SMALL = 4096, PAGE = 1 << 18, BLOCK = 256, GAP = 4;
 
 class Slot {
@@ -18,10 +19,10 @@ class Slot {
 
 }
 
-/** Returns counts for tools. */
+/** Returns counts for tools, and where( buffer, offset, size ): what a buffer really is. */
 export function poolBuffers( device ) {
 
-	const { VERTEX, INDEX, UNIFORM, COPY_DST, COPY_SRC } = GPUBufferUsage, { queue } = device, make = GPUDevice.prototype.createBuffer, group = GPUDevice.prototype.createBindGroup, write = GPUQueue.prototype.writeBuffer, submit = GPUQueue.prototype.submit;
+	const { VERTEX, UNIFORM, COPY_DST, COPY_SRC } = GPUBufferUsage, { queue } = device, make = GPUDevice.prototype.createBuffer, group = GPUDevice.prototype.createBindGroup, write = GPUQueue.prototype.writeBuffer, submit = GPUQueue.prototype.submit;
 	const pools = new Map(), dirty = new Set(), counts = { slots: 0, pages: 0, writes: 0 };
 
 	const mark = ( page, from, to ) => {
@@ -59,7 +60,7 @@ export function poolBuffers( device ) {
 
 	device.createBuffer = ( d ) => {
 
-		if ( d.mappedAtCreation || d.size > SMALL || ( d.usage & ~ ( VERTEX | INDEX | UNIFORM | COPY_DST | COPY_SRC ) ) !== 0 ) return make.call( device, d );
+		if ( d.mappedAtCreation || d.size > SMALL || ( d.usage & ~ ( VERTEX | UNIFORM | COPY_DST | COPY_SRC ) ) !== 0 ) return make.call( device, d );
 		let pool = pools.get( d.usage );
 		if ( pool === undefined ) pools.set( d.usage, pool = { step: d.usage & UNIFORM ? device.limits.minUniformBufferOffsetAlignment : 16, free: new Map(), page: null, used: PAGE } );
 		const room = Math.ceil( d.size / pool.step ) * pool.step, old = pool.free.get( room )?.pop();
@@ -113,11 +114,11 @@ export function poolBuffers( device ) {
 	};
 	queue.submit = ( list ) => { if ( dirty.size > 0 ) flush(); submit.call( queue, list ); };
 
+	counts.where = ( b, at, size ) => b instanceof Slot ? { buffer: b.page.buffer, offset: b.at + at, size: size ?? b.size - at } : { buffer: b, offset: at, size };
 	for ( const { prototype: P } of [ GPURenderPassEncoder, GPURenderBundleEncoder ] ) {
 
-		const { setVertexBuffer, setIndexBuffer } = P;
+		const { setVertexBuffer } = P;
 		P.setVertexBuffer = function ( i, b, at = 0, size ) { return b instanceof Slot ? setVertexBuffer.call( this, i, b.page.buffer, b.at + at, size ?? b.size - at ) : setVertexBuffer.call( this, i, b, at, size ); };
-		P.setIndexBuffer = function ( b, format, at = 0, size ) { return b instanceof Slot ? setIndexBuffer.call( this, b.page.buffer, format, b.at + at, size ?? b.size - at ) : setIndexBuffer.call( this, b, format, at, size ); };
 
 	}
 	return counts;

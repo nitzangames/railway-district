@@ -115,6 +115,9 @@ is got ready before the start; `src/world/nursery.js` does what is near on the t
 In play, no more than two pictures are on their way to the graphics card (`src/render/pulse.js`). Most versions of Safari do not hold a page back that asks for more than
 the phone can draw; the queue grows, and work that has waited for three seconds counts as hung and ends the graphics while the game goes on. The same file checks every few
 seconds that pictures still arrive. If not, the game stops and says why, and a tap loads it again with less detail.
+Phones do not use render bundles. Safari makes several objects in its graphics process for each, keeps them until the page's rubbish is collected, and checks every index of
+a new one again; this game would make about seven in every frame. `src/render/tape.js` keeps the recordings in the page and plays them back as ordinary draws, which takes about 2.5 ms
+per picture on a computer. `?tape=0` brings the bundles back.
 `?phone=1` shows that version on a computer, `?phone=0` the full one on a phone. Browsers offer WebGPU only over HTTPS or on `localhost`, so a phone
 cannot open the address of `npm run dev` in the local network; use a published copy, or `adb reverse tcp:5199 tcp:5199` with a cable.
 
