@@ -90,6 +90,9 @@ canvas{display:block;width:100%!important;height:100%!important}
 .hud .note{top:21%;padding:0 18px}
 .hud::before{background:linear-gradient(#0b0a09e0,#0b0a0999 42%,#0b0a0926 62%,#0b0a0980)}
 }
+/* The nitzan.games app lays its way back over the upper left corner, 28 to 64 pixels down: everything that stands beside a run goes below it. */
+.app .hud .top{top:72px}.app .hud .halt,.app .hud .speaker{top:114px}
+@media (orientation:portrait) and (max-width:860px){.app .hud .powers{top:120px}.app .hud .note{top:max(21% + 56px,240px)}.app .hud[data-mode=pause] .panel{top:calc(clamp(84px,15%,170px) + 56px)}}
 @media (prefers-reduced-motion:reduce){.hud *{animation-duration:.01s!important;transition:none!important}.hud .powers .on.last{animation:none!important}.hud .note.on{opacity:1}}
 </style>
 
@@ -97,7 +100,8 @@ canvas{display:block;width:100%!important;height:100%!important}
 </head>
 <body>
 <div id="loading"><h1>Railway District</h1><div role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div><div></div></div></div><p role="status">Starting</p></div>
-<script>/* The runner on the platform lives in the review scene. */ if ( location.hash === '#runner' ) location.replace( 'scene.html#runner' );</script>
+<script>/* The runner on the platform lives in the review scene. */ if ( location.hash === '#runner' ) location.replace( 'scene.html#runner' );
+if ( new URLSearchParams( location.search ).get( 'from' ) === 'app' ) document.documentElement.classList.add( 'app' );</script>
 <script type="module" src="/src/game/main.js"></script>
 </body>
 </html>
