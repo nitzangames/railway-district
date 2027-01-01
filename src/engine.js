@@ -140,7 +140,17 @@ export async function createEngine( { loading, names, volume = 'gi', order = nul
 	if ( Q.has( 'taa' ) ) feat.taa = Object.fromEntries( Q.get( 'taa' ).split( ',' ).map( ( p ) => p.split( ':' ) ).map( ( [ k, v ] ) => [ k, + v ] ) );
 	const pipe = createPipeline( renderer, scene, camera, { gi, sun, sky: sky.texture, scale, features: feat, caughtUp: () => caughtUp( renderer ) } );
 
-	let time = 0, resized = 0, swept = 0;		// frames until the images of the old size are cleared away
+	let time = 0, due = null, resized = 0, swept = 0;		// due: another size for the picture. swept: frames until the images of the old one are cleared away
+	function refit( [ w, h ] ) {
+
+		due = null;
+		renderer.setSize( w, h );
+		pipe.resize( w, h );
+		submit.invalidate();
+		resized = 3;
+		swept = 10;
+
+	}
 	const engine = {
 		/** Called with dt at the start of every frame. */
 		before: [],
@@ -157,6 +167,7 @@ export async function createEngine( { loading, names, volume = 'gi', order = nul
 		frame( dt ) {
 
 			time += dt;
+			if ( due ) refit( due );
 			for ( const f of engine.before ) f( dt );
 			renderer.info.reset();
 			if ( engine.nursery ) tidyNursery( engine.nursery, world );
@@ -184,15 +195,12 @@ export async function createEngine( { loading, names, volume = 'gi', order = nul
 
 		},
 
+		/** size() has changed. That empties the picture on the page, so it waits until the next one is drawn. */
 		resize() {
 
-			const [ w, h ] = size();
-			renderer.setSize( w, h );
-			camera.aspect = w / h;
+			due = size();
+			camera.aspect = due[ 0 ] / due[ 1 ];
 			camera.updateProjectionMatrix();
-			submit.invalidate();
-			resized = 3;
-			swept = 10;
 
 		},
 

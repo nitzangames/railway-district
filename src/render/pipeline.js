@@ -409,6 +409,23 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 		U, F, nodes, rp, air,
 		/** Node: metres along the view to the nearest surface at a place on screen. Not for the scene itself, only for what is laid over it. */
 		metres: ( q ) => preDepth.sample( q ).r.mul( U.depthW.x ).add( U.depthW.y ).reciprocal().clamp( 0, 5000 ),
+		/**
+		 * The picture gets another size. Left to itself, the second pass would find that out when it is its turn. Three would then make everything new that it
+		 * draws to, and empty a depth it takes for unused, both of which hits what the first pass has just drawn: one picture without a world, a flash of
+		 * bright sky. So its images are made now, and three is told that there will be something in that depth.
+		 */
+		resize( w, h ) {
+
+			main.setSize( w, h );
+			if ( once ) {
+
+				renderer.initRenderTarget( main.renderTarget );
+				renderer._textures.get( main.renderTarget ).depthInitialized = true;
+
+			}
+			if ( nodes.aa?.restart ) nodes.aa.restart.value = 1;
+
+		},
 		/** Record every draw list anew. They hold on to the very images they were recorded with, so this is due whenever those are replaced. */
 		renew() {
 
