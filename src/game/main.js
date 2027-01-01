@@ -1,6 +1,6 @@
 // The Game: owns Balance (sim/balance.js), GameData and MetaData, and runs the one loop: read input, let the rules work on the data, show the data.
 import { createLoading } from '../loading.js';
-import { createEngine, Q } from '../engine.js';
+import { createEngine, Q, RANK } from '../engine.js';
 import { AT_ONCE, LIGHTER, PHONE } from '../phone.js';
 import { PICKUP_SURFACES } from '../render/materials.js';
 import { SLOTS, updateLine } from '../world/line.js';
@@ -10,7 +10,7 @@ import { inTurn } from '../render/inTurn.js';
 import { createPulse } from '../render/pulse.js';
 import { loadPerson, PERSON_SURFACES } from '../character/person.js';
 import { allocateGameData, STATE } from '../sim/gameData.js';
-import { STRETCHES } from '../sim/balance.js';
+import { START, STRETCHES } from '../sim/balance.js';
 import { distance, pressKey, resetGame, score, startRun, trip, updateGame } from '../sim/gameLogic.js';
 import { stretchAt } from '../sim/routeLogic.js';
 import { pilot } from '../sim/pilot.js';
@@ -23,9 +23,14 @@ import { keepRun, keepSound, loadMetaData } from './metaData.js';
 
 const auto = Q.has( 'auto' ), fixed = Q.has( 'w' ), loading = createLoading( ! auto, PHONE, PHONE && ! LIGHTER ? () => { const u = new URL( location.href ); u.searchParams.set( 'lighter', '1' ); location.replace( u ); } : null );
 const fit = createFit( () => engine.resize() );
-const sounds = ! auto || Q.has( 'sound' ) ? fetchSounds() : null;
+// Phones download only what the scene is built from before they build it. The light and the sound come while the shaders are being made, and the title
+// screen waits for no more of them than it shows. What is left of the work with the sound is done a few milliseconds at a time.
+const late = PHONE && ! auto;
+let tuning = false, since = 0;
+const pace = () => performance.now() - since < 6 ? null : ( tuning = true, new Promise( ( r ) => setTimeout( () => { since = performance.now(); r(); } ) ) );
+const sounds = ! auto || Q.has( 'sound' ) ? fetchSounds( RANK.SOUND, late ? pace : null ).finally( () => { tuning = false; } ) : null;
 const [ engine, runner, watchman ] = await Promise.all( [
-	createEngine( { loading, names: BOARD_ASSETS, volume: SLOTS, surfaces: [ ...new Set( [ ...PERSON_SURFACES, ...PICKUP_SURFACES ] ) ], features: { haze: [ 140, 285 ], air: Q.get( 'dust' ) !== '0' }, size: () => fixed ? [ + Q.get( 'w' ), + Q.get( 'h' ) ] : fit.size() } ),
+	createEngine( { loading, names: BOARD_ASSETS, volume: SLOTS, order: late ? [ ...new Set( START ) ].map( ( k ) => STRETCHES[ k ] ) : null, surfaces: [ ...new Set( [ ...PERSON_SURFACES, ...PICKUP_SURFACES ] ) ], features: { haze: [ 140, 285 ], air: Q.get( 'dust' ) !== '0' }, size: () => fixed ? [ + Q.get( 'w' ), + Q.get( 'h' ) ] : fit.size() } ),
 	loadPerson( Q.get( 'person' ) || undefined, ! Q.has( 'full' ) ),
 	loadPerson( 'watchman', ! Q.has( 'full' ) )
 ] );
@@ -184,10 +189,19 @@ if ( PHONE ) engine.nursery = createNursery( world );
 showAll( board, false );
 await loading.to( .9, 'Setting everything up' );
 await engine.lighten();
+if ( late ) {
+
+	const light = engine.gi.data;
+	const slow = setTimeout( () => loading.to( .9, 'Loading the light' ), 300 );
+	await light.near;
+	clearTimeout( slow );
+	light.start();
+
+}
 reset();
 // (Nobody shall wait long for the sound. It can still join in later.)
-if ( sounds ) { giveSounds( sound, await Promise.race( [ sounds, new Promise( ( r ) => setTimeout( r, 5000, null ) ) ] ) ); if ( ! sound.bank ) sounds.then( ( bank ) => giveSounds( sound, bank ) ); }
-if ( ! auto ) readySound( sound, document.hidden );
+const join = ( bank ) => { giveSounds( sound, bank ); if ( ! auto ) readySound( sound, document.hidden || paused ); };
+if ( sounds ) { const bank = await Promise.race( [ sounds, new Promise( ( r ) => setTimeout( r, late ? 0 : 5000, null ) ) ] ); if ( bank ) join( bank ); else sounds.then( join ); }
 window.app = Object.assign( engine, board, {
 	gd, md, board, sound, openSound: ( ctx ) => openSound( sound, ctx ), setCamera, reset, go, step,
 	// For tools, which know nothing of modules.
@@ -207,7 +221,7 @@ if ( ! auto ) {
 	addEventListener( 'blur', () => { if ( gd.state === STATE.RUN && ! paused ) pause(); } );
 	if ( ! fixed ) addEventListener( 'resize', () => { fit.again(); engine.resize(); } );
 	if ( Q.has( 'pilot' ) ) playing = pilot;
-	const SETTLE = PHONE ? 24 : 40;
+	const SETTLE = PHONE ? 12 : 40;
 	let last = performance.now(), settle = SETTLE, behind = false, began = 0;
 	const gone = ( why ) => {
 
@@ -237,7 +251,7 @@ if ( ! auto ) {
 			if ( ! engine.nursery?.held ) { settle --; loading.to( 1 - .06 * settle / SETTLE ); }
 			if ( settle === 0 ) { loading.done(); began = performance.now(); }
 
-		} else if ( ! fixed && ! rears ) fit.frame( real, pulse?.held() );
+		} else if ( ! fixed && ! rears && ! tuning ) fit.frame( real, pulse?.held() );
 
 	} );
 	if ( ! PHONE ) loading.to( 1, 'Ready' );

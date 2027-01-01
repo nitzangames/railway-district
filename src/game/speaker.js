@@ -5,12 +5,15 @@ export const RATE = 44100;
 /** Single sounds that can be heard at once, and how quickly a sound that goes on follows a change (seconds). */
 const CHANNELS = 28, FOLLOW = .035, LOUD = 1.9;
 
-/** All sounds, ready to play. Versions of the same sound follow each other in `buffer`: from first[ id ], count[ id ] of them. */
-export async function loadBank() {
+/**
+ * All sounds, ready to play. Versions of the same sound follow each other in `buffer`: from first[ id ], count[ id ] of them.
+ * rank: how urgent it is. pace(): called between two pieces of work, may make them wait.
+ */
+export async function loadBank( rank, pace ) {
 
-	const [ index, data ] = await Promise.all( [ files.json( 'sound.json' ), files.bytes( 'sound.bin' ) ] ), all = new Int16Array( data ), names = Object.keys( index );
+	const [ index, data ] = await Promise.all( [ files.json( 'sound.json' ), files.bytes( 'sound.bin', rank ) ] ), all = new Int16Array( data ), names = Object.keys( index );
 	const bank = { names, id: Object.fromEntries( names.map( ( n, i ) => [ n, i ] ) ), first: new Uint16Array( names.length ), count: new Uint8Array( names.length ), last: new Uint8Array( names.length ), buffer: [] };
-	names.forEach( ( name, id ) => {
+	for ( const [ id, name ] of names.entries() ) {
 
 		const { rate, channels, kind, parts } = index[ name ], times = RATE / rate;
 		bank.first[ id ] = bank.buffer.length;
@@ -18,12 +21,12 @@ export async function loadBank() {
 		for ( const [ at, length ] of parts ) {
 
 			const b = new AudioBuffer( { length: length * times, numberOfChannels: channels, sampleRate: RATE } );
-			for ( let c = 0; c < channels; c ++ ) refine( all, at + c, channels, length, times, b.getChannelData( c ), kind === 'loop' );
+			for ( let c = 0; c < channels; c ++ ) { refine( all, at + c, channels, length, times, b.getChannelData( c ), kind === 'loop' ); await pace?.(); }
 			bank.buffer.push( b );
 
 		}
 
-	} );
+	}
 	return bank;
 
 }

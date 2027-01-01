@@ -48,7 +48,7 @@ export function createSound( person, chaser, on ) {
 }
 
 /** Fetch the sounds. The game can do without: then there is nothing in it. */
-export const fetchSounds = () => loadBank().catch( ( e ) => { console.warn( `No sound: ${e.message}. ${files.advice( 'node tools/setup.mjs sound' )}` ); return null; } );
+export const fetchSounds = ( rank, pace ) => loadBank( rank, pace ).catch( ( e ) => { console.warn( `No sound: ${e.message}. ${files.advice( 'node tools/setup.mjs sound' )}` ); return null; } );
 export function giveSounds( sound, bank ) {
 
 	if ( ! bank ) return;

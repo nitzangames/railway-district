@@ -89,7 +89,8 @@ export async function loadRaw( name ) {
 export async function loadSky() {
 
 	const { meta, buffer } = await loadRaw( 'sky' );
-	return { texture: skyTexture( new Uint32Array( buffer ), meta.w, meta.h ), meta };
+	const texture = skyTexture( new Uint32Array( buffer ), meta.w, meta.h );
+	return { texture, mirrored: PHONE ? halfSky( texture ) : texture, meta };
 
 }
 
@@ -105,24 +106,26 @@ function skyTexture( data, w, h ) {
 
 }
 
+/** What one step of a shared-exponent number is worth, by its exponent. */
+const UNIT = Float64Array.from( { length: 33 }, ( _, e ) => 2 ** ( e - 24 ) );
+
 /** The sky at half the size, for what only mirrors it. Phones: the reflections made from it take four times what it takes itself. */
 export function halfSky( { image: { data, width: W, height: H } } ) {
 
-	const w = W >> 1, h = H >> 1, out = new Uint32Array( w * h ), sum = new Float64Array( 3 );
-	for ( let y = 0, i = 0; y < h; y ++ ) for ( let x = 0; x < w; x ++, i ++ ) {
+	// (A million and more of them. Every shortcut here is felt at the start.)
+	const w = W >> 1, h = H >> 1, out = new Uint32Array( w * h );
+	for ( let y = 0, i = 0, j = 0; y < h; y ++, j += W ) for ( let x = 0; x < w; x ++, i ++, j += 2 ) {
 
-		sum.fill( 0 );
-		for ( let k = 0; k < 4; k ++ ) {
-
-			const v = data[ ( y * 2 + ( k >> 1 ) ) * W + x * 2 + ( k & 1 ) ], e = 2 ** ( ( v >>> 27 ) - 24 );
-			sum[ 0 ] += ( v & 511 ) * e; sum[ 1 ] += ( v >>> 9 & 511 ) * e; sum[ 2 ] += ( v >>> 18 & 511 ) * e;
-
-		}
-		const most = Math.max( sum[ 0 ], sum[ 1 ], sum[ 2 ], 1e-9 ) / 4;
-		let e = Math.max( 0, Math.min( 31, Math.floor( Math.log2( most ) ) + 16 ) );
-		if ( Math.round( most / 2 ** ( e - 24 ) ) > 511 ) e ++;
-		const unit = 4 * 2 ** ( e - 24 );
-		out[ i ] = ( e << 27 | Math.round( sum[ 2 ] / unit ) << 18 | Math.round( sum[ 1 ] / unit ) << 9 | Math.round( sum[ 0 ] / unit ) ) >>> 0;
+		const a = data[ j ], b = data[ j + 1 ], c = data[ j + W ], d = data[ j + W + 1 ], ka = UNIT[ a >>> 27 ], kb = UNIT[ b >>> 27 ], kc = UNIT[ c >>> 27 ], kd = UNIT[ d >>> 27 ];
+		const red = ( a & 511 ) * ka + ( b & 511 ) * kb + ( c & 511 ) * kc + ( d & 511 ) * kd;
+		const green = ( a >>> 9 & 511 ) * ka + ( b >>> 9 & 511 ) * kb + ( c >>> 9 & 511 ) * kc + ( d >>> 9 & 511 ) * kd;
+		const blue = ( a >>> 18 & 511 ) * ka + ( b >>> 18 & 511 ) * kb + ( c >>> 18 & 511 ) * kc + ( d >>> 18 & 511 ) * kd;
+		const most = Math.max( red, green, blue ) / 4;
+		let e = Math.max( a >>> 27, b >>> 27, c >>> 27, d >>> 27 );
+		while ( e > 0 && most < 256 * UNIT[ e ] ) e --;
+		if ( Math.round( most / UNIT[ e ] ) > 511 ) e ++;
+		const k = .25 / UNIT[ e ];
+		out[ i ] = ( e << 27 | Math.round( blue * k ) << 18 | Math.round( green * k ) << 9 | Math.round( red * k ) ) >>> 0;
 
 	}
 	return skyTexture( out, w, h );

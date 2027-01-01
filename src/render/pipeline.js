@@ -475,7 +475,7 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 
 						const all = open.size;
 						await onProgress( was * body );
-						await down( most >> 1, () => { onProgress( ( was + ( share - was ) * ( 1 - open.size / Math.max( 1, all ) ) ) * body ); } );
+						await down( most, () => { onProgress( ( was + ( share - was ) * ( 1 - open.size / Math.max( 1, all ) ) ) * body ); } );
 						await caughtUp();
 						was = share;
 

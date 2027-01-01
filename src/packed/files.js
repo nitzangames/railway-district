@@ -7,11 +7,38 @@ import { PHONE } from '../phone.js';
 const LOST = 'Please check your connection and reload the page.';
 let ready, encoder = new Promise( ( r ) => { ready = r; } );
 
-/** Network trouble is common on a download this size, so every file gets a few tries. */
-async function get( path ) {
+/** Downloads on their way at the same time. The rest waits in line, the lowest rank first, and what is not urgent does not crowd out what is. */
+const MANY = 10, FEW = 3;
+const line = [];
+let under = 0, soon = false;
+function next() {
+
+	soon = false;
+	while ( line.length > 0 && under < ( line[ 0 ].rank > 0 ? FEW : MANY ) ) { under ++; line.shift().go(); }
+
+}
+/** Resolves when it is this one's turn. (Not before everybody who asks at the same moment has asked.) */
+const turn = ( rank ) => new Promise( ( go ) => {
+
+	const i = line.findIndex( ( l ) => l.rank > rank );
+	line.splice( i < 0 ? line.length : i, 0, { rank, go } );
+	if ( ! soon ) soon = true, setTimeout( next );
+
+} );
+
+/** rank: 0 for what the scene cannot be built without, more for what can follow. */
+async function get( path, rank = 0 ) {
 
 	const f = PHONE && index.phone[ path ] || index.files[ path ];
 	if ( ! f ) throw new Error( `${path} is not part of this build` );
+	// Of those that are equally urgent the biggest go first. At the end they would be waited for alone.
+	await turn( index.big.includes( f ) ? rank - .5 : rank );
+	try { return await load( f, path ); } finally { under --; next(); }
+
+}
+/** Network trouble is common on a download this size, so every file gets a few tries. */
+async function load( f, path ) {
+
 	for ( let n = 0; ; n ++ ) try {
 
 		const r = await fetch( `gen/${f}` );
@@ -68,12 +95,13 @@ const UNDO = {
 export const files = {
 	device( d ) { ready( createEncoder( d, PHONE ) ); },
 	json: async ( path ) => index.json[ path ],
-	async bytes( path ) {
+	async bytes( path, rank ) {
 
-		const [ b ] = await Promise.all( [ get( path ).then( inflate ), MeshoptDecoder.ready ] ), { head, part } = open( b );
+		const [ b ] = await Promise.all( [ get( path, rank ).then( inflate ), MeshoptDecoder.ready ] ), { head, part } = open( b );
 		if ( ! head.stride ) return part( head.size ).slice().buffer;
 		const out = new Uint8Array( head.count * head.stride );
 		MeshoptDecoder.decodeVertexBuffer( out, head.count, head.stride, part( head.size ) );
+		if ( head.cut ) { const v = new Uint16Array( out.buffer ); for ( let i = 0; i < v.length; i ++ ) v[ i ] <<= head.cut; }
 		return out.buffer;
 
 	},

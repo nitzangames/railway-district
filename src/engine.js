@@ -9,7 +9,7 @@ import { shareGroups } from './render/groups.js';
 import { poolBuffers } from './render/pool.js';
 import { tapeBundles } from './render/tape.js';
 import { createSun } from './render/sun.js';
-import { halfSky, letGoOfSurface, loadSurface, loadSky, loadMasks } from './render/textures.js';
+import { letGoOfSurface, loadSurface, loadSky, loadMasks } from './render/textures.js';
 import { GIVolume, farSunVisibility, loadRing, loadVolume, placeholderVolume, turned } from './render/gi.js';
 import { createMaterials } from './render/materials.js';
 import { createPipeline } from './render/pipeline.js';
@@ -23,6 +23,8 @@ export const flag = ( k, d ) => Q.has( k ) ? Q.get( k ) !== '0' : d;
 export const HORIZON = .02;
 /** How bright that sky is shown, as a share of the light it gives: a full one would glare round everything in front of it. */
 export const BACKDROP = .2;
+/** What is downloaded after the models and textures, in this order. */
+export const RANK = Object.freeze( { LIGHT: 1, SOUND: 2, FAR: 3 } );
 export const SURFACES = [ 'concrete', 'slab', 'brick', 'rust', 'steel', 'paint', 'wood', 'asphalt', 'ground', 'ballast', 'stone', 'felt' ];
 
 /**
@@ -40,9 +42,10 @@ const NO_PHONE = 'This phone or its browser can’t run the game yet. It needs a
 
 /**
  * names: assets to load. volume: baked light to use, a number for that many stretches of the endless line, or null for open sky. size: () => [ width, height ] of the picture.
+ * order: names of its stretches as they will be needed, if the scene can be built before their light is there, see loadRing.
  * turnable: the light can be turned round the scene with `turn( radians )`. surfaces: textures beyond the usual ones.
  */
-export async function createEngine( { loading, names, volume = 'gi', size, parent = document.body, turnable = false, features = {}, surfaces: extra = [] } ) {
+export async function createEngine( { loading, names, volume = 'gi', order = null, size, parent = document.body, turnable = false, features = {}, surfaces: extra = [] } ) {
 
 	if ( ! navigator.gpu ) {
 
@@ -50,6 +53,19 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 		throw new Error( 'WebGPU is not available' );
 
 	}
+
+	// Everything is asked for at once, before the graphics card answers.
+	let got = 0;
+	const wanted = [ ...SURFACES, ...extra ];
+	const count = ( v ) => ( loading.to( .02 + .43 * ++ got / ( wanted.length + 3 + names.length ), 'Loading materials and models' ), v );
+	// Where memory is short, textures go to the graphics card one by one as they arrive, and the page keeps nothing of them.
+	// The next one waits until the last has arrived: until then there are two or three copies of each.
+	let ready, turn = new Promise( ( r ) => { ready = r; } );
+	const send = ( s ) => PHONE ? turn = turn.then( () => { letGoOfSurface( s, ( t ) => renderer.initTexture( t ) ); return caughtUp( renderer ); } ).then( () => s ) : s;
+	const coming = Promise.all( [
+		Promise.all( wanted.map( ( s ) => loadSurface( s ).then( send ).then( count ) ) ).then( a => Object.fromEntries( a.map( s => [ s.name, s ] ) ) ),
+		loadSky().then( count ), loadMasks().then( count ), ( typeof volume === 'number' ? loadRing( volume, { order, ranks: [ RANK.LIGHT, RANK.FAR ] } ) : volume && flag( 'gi', true ) ? loadVolume( volume ) : Promise.resolve( null ) ).then( count ), loadAssets( names, count )
+	] );
 
 	// Reversed float depth keeps sub-millimetre separation out to the skyline; the usual layout loses it after a few tens of metres.
 	const renderer = new THREE.WebGPURenderer( { antialias: false, depth: ! PHONE, reversedDepthBuffer: flag( 'rz', true ) } );
@@ -69,6 +85,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 		throw new Error( lacks );
 
 	}
+	ready();
 	const tapes = PHONE && flag( 'tape', true ) ? tapeBundles( renderer.backend.device ) : null;
 	const pool = PHONE && flag( 'pool', true ) ? poolBuffers( renderer.backend.device ) : null;
 	if ( tapes && pool ) tapes.where = pool.where;
@@ -85,17 +102,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	renderer.backend.device.lost.then( ( { reason, message } ) => { if ( reason === 'destroyed' && ! leaving ) renderer.onDeviceLost( { api: 'WebGPU', message: message || 'none', reason } ); } );
 	const submit = flag( 'freeze', true ) ? createSubmit( renderer ) : { invalidate() {} };
 
-	let got = 0;
-	const wanted = [ ...SURFACES, ...extra ];
-	const count = ( v ) => ( loading.to( .02 + .43 * ++ got / ( wanted.length + 3 + names.length ), 'Loading materials and models' ), v );
-	// Where memory is short, textures go to the graphics card one by one as they arrive, and the page keeps nothing of them.
-	// The next one waits until the last has arrived: until then there are two or three copies of each.
-	let turn = Promise.resolve();
-	const send = ( s ) => PHONE ? turn = turn.then( () => { letGoOfSurface( s, ( t ) => renderer.initTexture( t ) ); return caughtUp( renderer ); } ).then( () => s ) : s;
-	const [ surfaces, sky, masks, baked, assets ] = await Promise.all( [
-		Promise.all( wanted.map( ( s ) => loadSurface( s ).then( send ).then( count ) ) ).then( a => Object.fromEntries( a.map( s => [ s.name, s ] ) ) ),
-		loadSky().then( count ), loadMasks().then( count ), ( typeof volume === 'number' ? loadRing( volume ) : volume && flag( 'gi', true ) ? loadVolume( volume ) : Promise.resolve( null ) ).then( count ), loadAssets( names, count )
-	] );
+	const [ surfaces, sky, masks, baked, assets ] = await coming;
 	await loading.to( .5, 'Building the scene' );
 
 	// The world's blocks place themselves when they are moved. Left to three, every one of its thousands of objects would be recomputed in every pass.
@@ -116,7 +123,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	sun.shadow.radius = 2.2;
 	scene.add( sun );
 
-	const gi = new GIVolume( baked ?? placeholderVolume( sky.meta.skyIrradiance ), PHONE ? halfSky( sky.texture ) : sky.texture, skyTurn );
+	const gi = new GIVolume( baked ?? placeholderVolume( sky.meta.skyIrradiance ), sky.mirrored, skyTurn );
 	scene.add( gi );
 	const sunPower = uniform( sun.color.clone().multiplyScalar( sun.intensity ) );
 	sun.colorNode = sunPower.mul( farSunVisibility( gi, 88, 104 ) );

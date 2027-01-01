@@ -107,12 +107,16 @@ The same page runs on phones and tablets, best held upright: tap to start, swipe
 It needs WebGPU: Chrome on a recent Android phone, or Safari on iOS 26. `src/phone.js` decides what a phone is and holds every number that differs:
 textures of a quarter of the size, models with fewer triangles and without their finest level, smaller shadow maps, no ambient occlusion pass, mirroring or
 motion blur, and a picture of 900,000 pixels at first. If the phone keeps up with that, it tries twice as many, then 1.3 million, and keeps what costs no time; if not, the picture
-gets smaller (`src/game/fit.js`; `?pixels=` sets the number). If the graphics fail with the sharper picture, it is not tried again for a week. Everything on the graphics card is dropped from the page.
+gets smaller, and grows again once the phone has time (`src/game/fit.js`; `?pixels=` sets the number). If the graphics fail with the sharper picture, it is not tried again for a week. Everything on the graphics card is dropped from the page.
 Phones also start in small steps. In Safari all graphics work happens in another process, which is cut off if it falls 15 seconds behind or runs out of memory.
 So materials of one kind share a shader (about 200 instead of 533), the driver gets eight at a time, and the page waits for the graphics card after every step
 (`src/render/inTurn.js`, `caughtUp` in `src/engine.js`). Small buffers are slots of a few large ones (`src/render/pool.js`), and only what the first picture shows
 is got ready before the start; `src/world/nursery.js` does what is near on the title screen. If the start fails all the same, the page loads again by itself with
 `?lighter=1`: smaller textures and shadows, and no sharper picture. If that fails too, it says how far it got.
+A phone's first start downloads about 30 MB before it builds the scene: models, textures and the sky. The light of the first five stretches and the sound follow while
+the shaders are being made, and the title screen waits for that light only. A stretch whose light is still on its way is lit like another one until it arrives
+(`loadRing` in `src/render/gi.js`). `src/packed/files.js` keeps the order: the urgent files first, the biggest of them before the others, never more than ten at once. The light for
+phones has six binary digits per number instead of ten, which makes it a third smaller.
 In play, no more than two pictures are on their way to the graphics card (`src/render/pulse.js`). Most versions of Safari do not hold a page back that asks for more than
 the phone can draw; the queue grows, and work that has waited for three seconds counts as hung and ends the graphics while the game goes on. The same file checks every few
 seconds that pictures still arrive. If not, the game stops and says why, and a tap loads it again with less detail.

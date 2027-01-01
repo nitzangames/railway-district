@@ -179,21 +179,31 @@ export async function loadVolume( name ) {
 
 }
 
+/** How many stretches ahead there is anything to see at the start. */
+const NEAR = 5;
+
 /**
  * Light of the endless line. Each kind of stretch has its own baked volume; the ones around the runner are copied into one volume that repeats
  * along z, so shaders look light up by position alone and never notice a stretch being replaced.
+ * order: names of the stretches as they will be needed. Then this does not wait for any of them: `data.near` resolves when the first NEAR are there, and
+ * from `data.start()` on, one that is missing is lit like another until it has come. ranks: how urgent those are, and the others.
  */
-export async function loadRing( slots ) {
+export async function loadRing( slots, { order = null, ranks = [ 0, 0 ] } = {} ) {
 
 	const meta = await files.json( 'gi/segments.json' ).catch( () => { throw new Error( `the light of the line is missing. ${files.advice( 'tools/gen/scene.sh' )}` ); } );
 	const [ X, Y, Z ] = meta.res, lap = meta.lap, own = Z - 2 * lap, D = own * slots, F16 = globalThis.Float16Array;
 	const row = [ X * Y * 6 * 4, X * Y * 4 ], ring = row.map( ( n ) => new Uint16Array( n * D ) ), cell = ( meta.max[ 2 ] - meta.min[ 2 ] ) / Z;
-	const kinds = Object.fromEntries( await Promise.all( meta.kinds.map( async ( k ) => {
+	const kinds = {}, names = order ?? meta.kinds, down = new Array( slots ).fill( null );		// down: what has been placed
+	let live = ! order;
+	const loads = names.map( async ( k, i ) => {
 
-		const b = await files.bytes( `gi/${k}.bin` );
-		return [ k, [ new Uint16Array( b, 0, row[ 0 ] * Z ), new Uint16Array( b, row[ 0 ] * Z * 2, row[ 1 ] * Z ) ] ];
+		const b = await files.bytes( `gi/${k}.bin`, ranks[ i < NEAR ? 0 : 1 ] );
+		kinds[ k ] = [ new Uint16Array( b, 0, row[ 0 ] * Z ), new Uint16Array( b, row[ 0 ] * Z * 2, row[ 1 ] * Z ) ];
+		if ( order && live ) arrived( k );
 
-	} ) ) );
+	} );
+	if ( ! order ) await Promise.all( loads );
+	else for ( const l of loads.slice( NEAR ) ) l.catch( ( e ) => console.warn( `Some of the light is missing: ${e.message}` ) );
 	const texture = tex3D( ring[ 0 ], X, Y * 6, D, true ), fog = tex3D( ring[ 1 ], X, Y, D, true );
 	const { toHalfFloat: enc, fromHalfFloat: dec } = THREE.DataUtils;
 	const data = { ring: true, texture, fog, res: [ X, Y, D ], min: [ meta.min[ 0 ], meta.min[ 1 ], 0 ], max: [ meta.max[ 0 ], meta.max[ 1 ], cell * D ], slots };
@@ -215,7 +225,9 @@ export async function loadRing( slots ) {
 	/** Stretch n is of this kind and joins the one before it. renderer: absent before the first frame. */
 	data.place = ( n, kind, before, renderer ) => {
 
-		const at = base( n ), K = kinds[ kind ], P = before && kinds[ before ];
+		down[ base( n ) / own ] = { n, kind, before, renderer };
+		if ( ! live ) return;
+		const at = base( n ), K = lit( kind ), P = before && lit( before );
 		for ( let t = 0; t < 2; t ++ ) {
 
 			const r = row[ t ], o = ring[ t ];
@@ -238,6 +250,17 @@ export async function loadRing( slots ) {
 		}
 
 	};
+	const lit = ( kind ) => kinds[ kind ] ?? kinds[ names.find( ( k ) => kinds[ k ] ) ];
+	/** The light of this kind of stretch has come. Every joint is made by the later of its two stretches, so all from there on are placed once more. */
+	const arrived = ( kind ) => {
+
+		const on = down.filter( Boolean ).sort( ( a, b ) => a.n - b.n ), from = on.findIndex( ( d ) => d.kind === kind );
+		if ( from >= 0 ) for ( const d of on.slice( from ) ) data.place( d.n, d.kind, d.before, d.renderer );
+
+	};
+	data.near = Promise.all( loads.slice( 0, NEAR ) );
+	/** From now on there is something to see. What is down has to be placed again. */
+	data.start = () => { live = true; };
 	return data;
 
 }

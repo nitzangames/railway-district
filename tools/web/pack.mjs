@@ -28,7 +28,7 @@ const models = [ ...new Set( [ ...seg.SEGMENT_ASSETS, ...things.THING_ASSETS, ..
 const surfaces = [ ...new Set( [ ...engine.SURFACES, ...person.PERSON_SURFACES, ...mats.PICKUP_SURFACES ] ) ];
 await vite.close();
 
-const index = { files: {}, phone: {}, json: {} }, was = {}, now = {};		// phone: textures they load instead
+const index = { files: {}, phone: {}, json: {}, big: [] }, was = {}, now = {};		// phone: what they load instead. big: files over a megabyte
 const json = ( p ) => JSON.parse( fs.readFileSync( `${GEN}/${p}`, 'utf8' ) );
 function write( kind, key, data, before, to = index.files ) {
 
@@ -36,6 +36,7 @@ function write( kind, key, data, before, to = index.files ) {
 	const name = `${path.basename( key ).replace( /\..*/, '' )}-${createHash( 'sha256' ).update( data ).digest( 'hex' ).slice( 0, 10 )}.bin`;
 	fs.writeFileSync( `${OUT}/${name}`, data );
 	to[ key ] = name;
+	if ( data.length > 1e6 ) index.big.push( name );
 	was[ kind ] = ( was[ kind ] ?? 0 ) + before;
 	now[ kind ] = ( now[ kind ] ?? 0 ) + data.length;
 
@@ -133,6 +134,15 @@ async function block( key, stride, kind = 'light' ) {
 
 }
 
+/** Baked light for phones: six binary digits of every number instead of ten. That is off by less than one percent, and a third smaller. Where they stand decides how well it packs. */
+const CUT = 4;
+async function light( key ) {
+
+	const b = fs.readFileSync( `${GEN}/${key}` ), a = new Uint16Array( b.buffer.slice( b.byteOffset, b.byteOffset + b.length ) ).map( ( v ) => v + ( 1 << CUT - 1 ) >> CUT ), body = pack( a, b.length / 8, 8 );
+	write( 'light for phones', key, await deflate( container( { stride: 8, count: b.length / 8, size: body.length, cut: CUT }, [ body ] ), { level: 9 } ), b.length, index.phone );
+
+}
+
 // ---- textures
 // Cloth and skin are only ever seen a few hundred pixels high in the game.
 const SMALL = new Set( person.PERSON_SURFACES );
@@ -187,7 +197,7 @@ if ( stale.length ) {
 
 const kinds = json( 'gi/segments.json' );
 for ( const p of [ 'gi/segments.json', 'sky.json', 'tex/masks.json', 'sound.json' ] ) index.json[ p ] = json( p );
-await Promise.all( [ each( models, 3, model ), each( surfaces, 1, texture ), each( surfaces, 1, smaller ), ( async () => { for ( const k of kinds.kinds ) await block( `gi/${k}.bin`, 8 ); await block( 'sky.bin', 4 ); await block( 'tex/masks.bin', 0 ); await block( 'sound.bin', 0, 'sound' ); } )() ] );
+await Promise.all( [ each( models, 3, model ), each( surfaces, 1, texture ), each( surfaces, 1, smaller ), ( async () => { for ( const k of kinds.kinds ) { await block( `gi/${k}.bin`, 8 ); await light( `gi/${k}.bin` ); } await block( 'sky.bin', 4 ); await block( 'tex/masks.bin', 0 ); await block( 'sound.bin', 0, 'sound' ); } )() ] );
 fs.writeFileSync( `${WEB}/index.json`, JSON.stringify( index ) );
 let a = 0, b = 0;
 for ( const k in now ) { a += was[ k ]; b += now[ k ]; console.log( `${k.padEnd( 9 )} ${( was[ k ] / 1e6 ).toFixed( 1 ).padStart( 6 )} MB -> ${( now[ k ] / 1e6 ).toFixed( 1 ).padStart( 6 )} MB` ); }
