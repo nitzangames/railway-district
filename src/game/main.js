@@ -25,7 +25,7 @@ const auto = Q.has( 'auto' ), fixed = Q.has( 'w' ), loading = createLoading( ! a
 const fit = createFit( () => engine.resize() );
 const sounds = ! auto || Q.has( 'sound' ) ? fetchSounds() : null;
 const [ engine, runner, watchman ] = await Promise.all( [
-	createEngine( { loading, names: BOARD_ASSETS, volume: SLOTS, surfaces: [ ...new Set( [ ...PERSON_SURFACES, ...PICKUP_SURFACES ] ) ], small: PERSON_SURFACES, features: { haze: [ 140, 285 ], air: Q.get( 'dust' ) !== '0' }, size: () => fixed ? [ + Q.get( 'w' ), + Q.get( 'h' ) ] : fit.size() } ),
+	createEngine( { loading, names: BOARD_ASSETS, volume: SLOTS, surfaces: [ ...new Set( [ ...PERSON_SURFACES, ...PICKUP_SURFACES ] ) ], features: { haze: [ 140, 285 ], air: Q.get( 'dust' ) !== '0' }, size: () => fixed ? [ + Q.get( 'w' ), + Q.get( 'h' ) ] : fit.size() } ),
 	loadPerson( Q.get( 'person' ) || undefined, ! Q.has( 'full' ) ),
 	loadPerson( 'watchman', ! Q.has( 'full' ) )
 ] );

@@ -1,7 +1,7 @@
 // Loads tool-time textures: BC7 colour+height, BC5 normal XY, BC5 roughness+occlusion, each with a full mip chain.
 import * as THREE from 'three/webgpu';
 import { files } from '../files.js';
-import { HALVED, HALVED_SMALL, LIGHTER, PHONE } from '../phone.js';
+import { HALVED, LIGHTER, PHONE } from '../phone.js';
 
 /** leave: how many of the largest sizes to leave out. */
 function compressed( buffer, offset, meta, format, srgb, leave = 0 ) {
@@ -50,11 +50,11 @@ function tiled( t, srgb ) {
 
 }
 
-/** small: it is only ever seen on small things. rough is null if normal has roughness and occlusion in its third and fourth channel. */
-export async function loadSurface( name, small = false ) {
+/** rough is null if normal has roughness and occlusion in its third and fourth channel. */
+export async function loadSurface( name ) {
 
 	const { meta, buffer, texels } = await files.surface( name, PHONE );
-	const { c, n, r } = meta.chunks, { metres } = meta, leave = PHONE ? small ? HALVED_SMALL : HALVED : 0;
+	const { c, n, r } = meta.chunks, { metres } = meta, leave = PHONE ? HALVED : 0;
 	if ( texels ) return { name, metres, color: plainTexels( buffer, c, meta, true ), normal: plainTexels( buffer, n, meta, false ), rough: null };
 	return {
 		name, metres,
@@ -89,13 +89,43 @@ export async function loadRaw( name ) {
 export async function loadSky() {
 
 	const { meta, buffer } = await loadRaw( 'sky' );
-	const t = new THREE.DataTexture( new Uint32Array( buffer ), meta.w, meta.h, THREE.RGBFormat, THREE.UnsignedInt5999Type );
+	return { texture: skyTexture( new Uint32Array( buffer ), meta.w, meta.h ), meta };
+
+}
+
+function skyTexture( data, w, h ) {
+
+	const t = new THREE.DataTexture( data, w, h, THREE.RGBFormat, THREE.UnsignedInt5999Type );
 	t.mapping = THREE.EquirectangularReflectionMapping;
 	t.wrapS = THREE.RepeatWrapping;
 	t.minFilter = t.magFilter = THREE.LinearFilter;
 	t.colorSpace = THREE.LinearSRGBColorSpace;
 	t.needsUpdate = true;
-	return { texture: t, meta };
+	return t;
+
+}
+
+/** The sky at half the size, for what only mirrors it. Phones: the reflections made from it take four times what it takes itself. */
+export function halfSky( { image: { data, width: W, height: H } } ) {
+
+	const w = W >> 1, h = H >> 1, out = new Uint32Array( w * h ), sum = new Float64Array( 3 );
+	for ( let y = 0, i = 0; y < h; y ++ ) for ( let x = 0; x < w; x ++, i ++ ) {
+
+		sum.fill( 0 );
+		for ( let k = 0; k < 4; k ++ ) {
+
+			const v = data[ ( y * 2 + ( k >> 1 ) ) * W + x * 2 + ( k & 1 ) ], e = 2 ** ( ( v >>> 27 ) - 24 );
+			sum[ 0 ] += ( v & 511 ) * e; sum[ 1 ] += ( v >>> 9 & 511 ) * e; sum[ 2 ] += ( v >>> 18 & 511 ) * e;
+
+		}
+		const most = Math.max( sum[ 0 ], sum[ 1 ], sum[ 2 ], 1e-9 ) / 4;
+		let e = Math.max( 0, Math.min( 31, Math.floor( Math.log2( most ) ) + 16 ) );
+		if ( Math.round( most / 2 ** ( e - 24 ) ) > 511 ) e ++;
+		const unit = 4 * 2 ** ( e - 24 );
+		out[ i ] = ( e << 27 | Math.round( sum[ 2 ] / unit ) << 18 | Math.round( sum[ 1 ] / unit ) << 9 | Math.round( sum[ 0 ] / unit ) ) >>> 0;
+
+	}
+	return skyTexture( out, w, h );
 
 }
 

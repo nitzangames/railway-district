@@ -19,7 +19,7 @@ class Slot {
 
 }
 
-/** Returns counts for tools, and where( buffer, offset, size ): what a buffer really is. */
+/** Returns counts for tools, where( buffer, offset, size ) and real( resource ): what a buffer really is, and what batch.js needs. */
 export function poolBuffers( device ) {
 
 	const { VERTEX, UNIFORM, COPY_DST, COPY_SRC } = GPUBufferUsage, { queue } = device, make = GPUDevice.prototype.createBuffer, group = GPUDevice.prototype.createBindGroup, write = GPUQueue.prototype.writeBuffer, submit = GPUQueue.prototype.submit;
@@ -33,7 +33,9 @@ export function poolBuffers( device ) {
 		dirty.add( page );
 
 	};
-	const flush = () => {
+	const now = ( buffer, at, bytes, from, size ) => write.call( queue, buffer, at, bytes, from, size );
+	/** put: what to do with what has been written. */
+	const flush = ( put = now ) => {
 
 		for ( const page of dirty ) {
 
@@ -44,7 +46,7 @@ export function poolBuffers( device ) {
 				// Short gaps are sent along: they hold what is there already.
 				let end = i + 1;
 				for ( let k = end; k < high && k - end < GAP; k ++ ) if ( marks[ k ] === 1 ) end = k + 1;
-				write.call( queue, buffer, i * BLOCK, bytes, i * BLOCK, ( end - i ) * BLOCK );
+				put( buffer, i * BLOCK, bytes, i * BLOCK, ( end - i ) * BLOCK );
 				counts.writes ++;
 				i = end;
 
@@ -114,6 +116,9 @@ export function poolBuffers( device ) {
 	};
 	queue.submit = ( list ) => { if ( dirty.size > 0 ) flush(); submit.call( queue, list ); };
 
+	counts.real = real;
+	counts.holds = ( b ) => b instanceof Slot;
+	counts.flush = ( put ) => { if ( dirty.size > 0 ) flush( put ); };
 	counts.where = ( b, at, size ) => b instanceof Slot ? { buffer: b.page.buffer, offset: b.at + at, size: size ?? b.size - at } : { buffer: b, offset: at, size };
 	for ( const { prototype: P } of [ GPURenderPassEncoder, GPURenderBundleEncoder ] ) {
 

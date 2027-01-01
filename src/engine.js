@@ -3,11 +3,13 @@
 import * as THREE from 'three/webgpu';
 import { equirectUV, positionWorldDirection, texture, uniform, vec3 } from 'three/tsl';
 import { files } from './files.js';
-import { letGo, PHONE, REACH, SCALE, SHADOWS } from './phone.js';
+import { letGo, PHONE, REACH, SCALE, SHADOWS, sweep } from './phone.js';
+import { createBatch } from './render/batch.js';
+import { shareGroups } from './render/groups.js';
 import { poolBuffers } from './render/pool.js';
 import { tapeBundles } from './render/tape.js';
 import { createSun } from './render/sun.js';
-import { letGoOfSurface, loadSurface, loadSky, loadMasks } from './render/textures.js';
+import { halfSky, letGoOfSurface, loadSurface, loadSky, loadMasks } from './render/textures.js';
 import { GIVolume, farSunVisibility, loadRing, loadVolume, placeholderVolume, turned } from './render/gi.js';
 import { createMaterials } from './render/materials.js';
 import { createPipeline } from './render/pipeline.js';
@@ -38,9 +40,9 @@ const NO_PHONE = 'This phone or its browser can’t run the game yet. It needs a
 
 /**
  * names: assets to load. volume: baked light to use, a number for that many stretches of the endless line, or null for open sky. size: () => [ width, height ] of the picture.
- * turnable: the light can be turned round the scene with `turn( radians )`. surfaces: textures beyond the usual ones; small: those only seen on small things.
+ * turnable: the light can be turned round the scene with `turn( radians )`. surfaces: textures beyond the usual ones.
  */
-export async function createEngine( { loading, names, volume = 'gi', size, parent = document.body, turnable = false, features = {}, surfaces: extra = [], small = [] } ) {
+export async function createEngine( { loading, names, volume = 'gi', size, parent = document.body, turnable = false, features = {}, surfaces: extra = [] } ) {
 
 	if ( ! navigator.gpu ) {
 
@@ -50,7 +52,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	}
 
 	// Reversed float depth keeps sub-millimetre separation out to the skyline; the usual layout loses it after a few tens of metres.
-	const renderer = new THREE.WebGPURenderer( { antialias: false, reversedDepthBuffer: flag( 'rz', true ) } );
+	const renderer = new THREE.WebGPURenderer( { antialias: false, depth: ! PHONE, reversedDepthBuffer: flag( 'rz', true ) } );
 	renderer.setPixelRatio( 1 );
 	const [ w, h ] = size();
 	renderer.setSize( w, h );
@@ -70,6 +72,8 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	const tapes = PHONE && flag( 'tape', true ) ? tapeBundles( renderer.backend.device ) : null;
 	const pool = PHONE && flag( 'pool', true ) ? poolBuffers( renderer.backend.device ) : null;
 	if ( tapes && pool ) tapes.where = pool.where;
+	const groups = pool && flag( 'share', true ) ? shareGroups( renderer.backend.device, pool.real ) : null;
+	const batch = tapes && pool && flag( 'batch', true ) ? createBatch( renderer.backend.device, tapes, pool ) : null;
 	renderer.info.autoReset = false;
 	// Phones take the graphics card away from a page that asks too much of it, or that was in the background for long.
 	const lost = renderer.onDeviceLost;
@@ -89,7 +93,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	let turn = Promise.resolve();
 	const send = ( s ) => PHONE ? turn = turn.then( () => { letGoOfSurface( s, ( t ) => renderer.initTexture( t ) ); return caughtUp( renderer ); } ).then( () => s ) : s;
 	const [ surfaces, sky, masks, baked, assets ] = await Promise.all( [
-		Promise.all( wanted.map( ( s ) => loadSurface( s, small.includes( s ) ).then( send ).then( count ) ) ).then( a => Object.fromEntries( a.map( s => [ s.name, s ] ) ) ),
+		Promise.all( wanted.map( ( s ) => loadSurface( s ).then( send ).then( count ) ) ).then( a => Object.fromEntries( a.map( s => [ s.name, s ] ) ) ),
 		loadSky().then( count ), loadMasks().then( count ), ( typeof volume === 'number' ? loadRing( volume ) : volume && flag( 'gi', true ) ? loadVolume( volume ) : Promise.resolve( null ) ).then( count ), loadAssets( names, count )
 	] );
 	await loading.to( .5, 'Building the scene' );
@@ -112,7 +116,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	sun.shadow.radius = 2.2;
 	scene.add( sun );
 
-	const gi = new GIVolume( baked ?? placeholderVolume( sky.meta.skyIrradiance ), sky.texture, skyTurn );
+	const gi = new GIVolume( baked ?? placeholderVolume( sky.meta.skyIrradiance ), PHONE ? halfSky( sky.texture ) : sky.texture, skyTurn );
 	scene.add( gi );
 	const sunPower = uniform( sun.color.clone().multiplyScalar( sun.intensity ) );
 	sun.colorNode = sunPower.mul( farSunVisibility( gi, 88, 104 ) );
@@ -129,14 +133,14 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 	if ( Q.has( 'taa' ) ) feat.taa = Object.fromEntries( Q.get( 'taa' ).split( ',' ).map( ( p ) => p.split( ':' ) ).map( ( [ k, v ] ) => [ k, + v ] ) );
 	const pipe = createPipeline( renderer, scene, camera, { gi, sun, sky: sky.texture, scale, features: feat, caughtUp: () => caughtUp( renderer ) } );
 
-	let time = 0, resized = 0;
+	let time = 0, resized = 0, swept = 0;		// frames until the images of the old size are cleared away
 	const engine = {
 		/** Called with dt at the start of every frame. */
 		before: [],
 		/** Phones: what gets the rest of the world ready while the game goes on, see world/nursery.js. */
 		nursery: null,
-		/** Phones: counts of small buffers, see render/pool.js. */
-		pool,
+		/** Phones: counts of small buffers, shared bind groups and batches, see render/pool.js, groups.js and batch.js. */
+		pool, groups, batch,
 		caughtUp: () => caughtUp( renderer ),
 		/** f( why ): called instead of the message of the loading screen when the device is lost. */
 		onGone( f ) { gone = f; },
@@ -154,7 +158,9 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 			for ( const o of scene.children ) if ( ! o.placed ) o.updateMatrixWorld();
 			// The images of the new size appear in the course of a frame, some of them a frame later.
 			if ( resized ) resized --, pipe.renew();
-			pipe.render( time, dt );
+			batch?.begin();
+			try { pipe.render( time, dt ); } finally { batch?.end(); }
+			if ( PHONE && swept && -- swept === 0 ) sweep();
 
 		},
 
@@ -165,7 +171,9 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 			const drawn = new Set(), sent = renderer._attributes, [ VERTEX, INDEX ] = [ 1, 2 ];
 			scene.traverse( ( o ) => { if ( o.isMesh ) drawn.add( o.geometry ); } );
 			for ( const w of engine.worlds ) w.shadowGeo = {};
-			return letGo( drawn, Object.values( assets ).flatMap( ( l ) => [ ...l.flat(), ...( l.far ?? [] ) ] ).map( ( p ) => p.geometry ), ( a, index ) => sent.update( a, index ? INDEX : VERTEX ), () => caughtUp( renderer ) );
+			const bytes = await letGo( drawn, Object.values( assets ).flatMap( ( l ) => [ ...l.flat(), ...( l.far ?? [] ) ] ).map( ( p ) => p.geometry ), ( a, index ) => sent.update( a, index ? INDEX : VERTEX ), () => caughtUp( renderer ) );
+			sweep();
+			return bytes;
 
 		},
 
@@ -177,6 +185,7 @@ export async function createEngine( { loading, names, volume = 'gi', size, paren
 			camera.updateProjectionMatrix();
 			submit.invalidate();
 			resized = 3;
+			swept = 10;
 
 		},
 

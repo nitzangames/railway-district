@@ -105,7 +105,7 @@ the vaulting hand. `node tools/film.mjs --speed=5.6 --do="1:jump()" --from=1 --t
 
 The same page runs on phones and tablets, best held upright: tap to start, swipe left or right to change track, up to jump, down to slide.
 It needs WebGPU: Chrome on a recent Android phone, or Safari on iOS 26. `src/phone.js` decides what a phone is and holds every number that differs:
-textures of half the size, models with fewer triangles and without their finest level, smaller shadow maps, no ambient occlusion pass, mirroring or
+textures of a quarter of the size, models with fewer triangles and without their finest level, smaller shadow maps, no ambient occlusion pass, mirroring or
 motion blur, and a picture of at most 900,000 pixels that gets smaller if the phone is still too slow. Everything on the graphics card is dropped from the page.
 Phones also start in small steps. In Safari all graphics work happens in another process, which is cut off if it falls 15 seconds behind or runs out of memory.
 So materials of one kind share a shader (about 200 instead of 533), the driver gets eight at a time, and the page waits for the graphics card after every step
@@ -118,6 +118,10 @@ seconds that pictures still arrive. If not, the game stops and says why, and a t
 Phones do not use render bundles. Safari makes several objects in its graphics process for each, keeps them until the page's rubbish is collected, and checks every index of
 a new one again; this game would make about seven in every frame. `src/render/tape.js` keeps the recordings in the page and plays them back as ordinary draws, which takes about 2.5 ms
 per picture on a computer. `?tape=0` brings the bundles back.
+iOS ends Safari's graphics process when it takes too much memory, and the page only hears that the graphics were "destroyed". So phones keep about 380 MB on the graphics card
+instead of 580: textures of 512 pixels, far copies of models in shorter numbers, shadow shapes without doubled corners (`src/world/world.js`), a smaller sky for reflections, and
+no depth for images that need none. Draws that differ only in where their numbers are share their bind groups (`src/render/groups.js`), and everything a picture needs goes to the
+graphics card in one batch (`src/render/batch.js`) instead of about seventeen. `?share=0` and `?batch=0` switch these two off.
 `?phone=1` shows that version on a computer, `?phone=0` the full one on a phone. Browsers offer WebGPU only over HTTPS or on `localhost`, so a phone
 cannot open the address of `npm run dev` in the local network; use a published copy, or `adb reverse tcp:5199 tcp:5199` with a cable.
 

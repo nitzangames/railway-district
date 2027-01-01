@@ -1,10 +1,12 @@
-// Phones: recordings (render bundles) that the page keeps itself and plays back as ordinary draws.
+// Phones: recordings (render bundles) that the page keeps itself and plays back as ordinary draws, and whole passes kept the same way (see batch.js).
 //
 // three records the draws of a slice of the world once and has the browser replay them. In Safari such a recording is several objects in the graphics
 // process, which stay until the page's rubbish is collected, and for every indexed draw of a new one the graphics card checks all indices again, in the
 // middle of the picture. This game makes seven new recordings in a frame, because the details change with the distance: thousands were waiting
-// to be thrown away at any time. On an iPhone the graphics process gave up after a while. A tape is a list in the page and costs the browser nothing.
-const PIPELINE = 0, GROUP = 1, VERTEX = 2, INDEX = 3, DRAW = 4, DRAW_INDEXED = 5, INDIRECT = 6, INDEXED_INDIRECT = 7, ROOM = 5;
+// to be thrown away at any time. A tape is a list in the page and costs the browser nothing.
+import { Group } from './groups.js';
+
+const PIPELINE = 0, GROUP = 1, VERTEX = 2, INDEX = 3, DRAW = 4, DRAW_INDEXED = 5, INDIRECT = 6, INDEXED_INDIRECT = 7, VIEWPORT = 8, SCISSOR = 9, BLEND = 10, STENCIL = 11, TAPES = 12, ROOM = 5;
 
 /** What render/pool.js has made of a buffer, or the buffer itself. */
 const itself = ( buffer, offset, size ) => ( { buffer, offset, size } );
@@ -16,7 +18,12 @@ class Recorder {
 	constructor( where ) { this.where = where; this.codes = []; this.args = []; }
 	put( code, a, b, c, d, e ) { this.codes.push( code ); this.args.push( a, b, c, d, e ); }
 	setPipeline( p ) { this.put( PIPELINE, p ); }
-	setBindGroup( i, group, offsets, start, length ) { this.put( GROUP, i, group, offsets === undefined || offsets.length === 0 ? undefined : start === undefined ? Array.from( offsets ) : Array.from( offsets.subarray( start, start + length ) ) ); }
+	setBindGroup( i, group, offsets, start, length ) {
+
+		if ( group instanceof Group ) this.put( GROUP, i, group.real, group.offsets );
+		else this.put( GROUP, i, group, offsets === undefined || offsets.length === 0 ? undefined : start === undefined ? Array.from( offsets ) : Array.from( offsets.subarray( start, start + length ) ) );
+
+	}
 	setVertexBuffer( i, b, at = 0, size ) { const w = this.where( b, at, size ); this.put( VERTEX, i, w.buffer, w.offset, w.size ); }
 	setIndexBuffer( b, format, at = 0, size ) { const w = this.where( b, at, size ); this.put( INDEX, w.buffer, format, w.offset, w.size ); }
 	draw( n, instances = 1, first = 0, firstInstance = 0 ) { this.put( DRAW, n, instances, first, firstInstance ); }
@@ -30,11 +37,23 @@ class Recorder {
 
 }
 
-/** Call before anything else changes how passes are drawn. Returns an object whose `where` may be replaced, see itself(). */
+/** A whole pass. It is given to the browser later, all at once. */
+export class PassRecorder extends Recorder {
+
+	setViewport( ...v ) { this.put( VIEWPORT, v ); }
+	setScissorRect( ...v ) { this.put( SCISSOR, v ); }
+	setBlendConstant( c ) { this.put( BLEND, c.r === undefined ? [ ...c ] : { r: c.r, g: c.g, b: c.b, a: c.a } ); }
+	setStencilReference( v ) { this.put( STENCIL, v ); }
+	executeBundles( list ) { this.put( TAPES, [ ...list ] ); }
+	end() {}
+
+}
+
+/** Call before anything else changes how passes are drawn. Returns { play( pass, tape ), where }: `where` may be replaced, see itself(). */
 export function tapeBundles( device ) {
 
 	const P = GPURenderPassEncoder.prototype, { setPipeline, setBindGroup, setVertexBuffer, setIndexBuffer, draw, drawIndexed, drawIndirect, drawIndexedIndirect, executeBundles } = P;
-	const tapes = { where: itself }, groups = [], vertices = [], from = [], sizes = [];
+	const groups = [], turns = [], vertices = [], from = [], sizes = [];
 	let pipeline = null, indices = null, indexFrom = 0;
 	const forget = () => { pipeline = indices = null; groups.length = vertices.length = 0; };
 
@@ -48,7 +67,9 @@ export function tapeBundles( device ) {
 
 				case PIPELINE: if ( pipeline !== a ) { pipeline = a; setPipeline.call( pass, a ); } break;
 				case GROUP:
-					if ( c !== undefined ) { groups[ a ] = null; setBindGroup.call( pass, a, b, c ); } else if ( groups[ a ] !== b ) { groups[ a ] = b; setBindGroup.call( pass, a, b ); }
+					if ( groups[ a ] === b && turns[ a ] === c ) break;
+					groups[ a ] = b; turns[ a ] = c;
+					if ( c !== undefined ) setBindGroup.call( pass, a, b, c ); else setBindGroup.call( pass, a, b );
 					break;
 				case VERTEX:
 					if ( vertices[ a ] === b && from[ a ] === c && sizes[ a ] === d ) break;
@@ -59,7 +80,12 @@ export function tapeBundles( device ) {
 				case DRAW: draw.call( pass, a, b, c, d ); break;
 				case DRAW_INDEXED: drawIndexed.call( pass, a, b, c, d, args[ k + 4 ] ); break;
 				case INDIRECT: drawIndirect.call( pass, a, b ); break;
-				case INDEXED_INDIRECT: drawIndexedIndirect.call( pass, a, b );
+				case INDEXED_INDIRECT: drawIndexedIndirect.call( pass, a, b ); break;
+				case VIEWPORT: pass.setViewport( ...a ); break;
+				case SCISSOR: pass.setScissorRect( ...a ); break;
+				case BLEND: pass.setBlendConstant( a ); break;
+				case STENCIL: pass.setStencilReference( a ); break;
+				case TAPES: for ( const t of a ) if ( t instanceof Tape ) play( pass, t ); else { executeBundles.call( pass, [ t ] ); forget(); }
 
 			}
 
@@ -67,6 +93,7 @@ export function tapeBundles( device ) {
 
 	}
 
+	const tapes = { where: itself, play( pass, tape ) { forget(); play( pass, tape ); } };
 	device.createRenderBundleEncoder = () => new Recorder( tapes.where );
 	P.executeBundles = function ( list ) {
 

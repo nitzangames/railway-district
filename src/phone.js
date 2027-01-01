@@ -1,4 +1,4 @@
-// Phones and tablets get the same game with less of everything that takes memory and time: textures of half the size, no model at its very finest,
+// Phones and tablets get the same game with less of everything that takes memory and time: textures of a quarter of the size, no model at its very finest,
 // smaller shadow maps, no mirroring and no motion blur. Everything that differs is decided by PHONE and the numbers here.
 // ?phone=1 shows it on any computer, ?phone=0 the full game on a phone.
 const asked = new URLSearchParams( globalThis.location?.search ?? '' ).get( 'phone' );
@@ -13,8 +13,8 @@ export const PIXELS = LIGHTER ? 450000 : 900000;
 export const SCALE = .7;
 /** A model with more triangles than this goes without its finest level, if it has others. */
 export const FINEST = 2500;
-/** Textures: how many times half as large. People and pickups fill less of the picture. */
-export const HALVED = 1, HALVED_SMALL = 2;
+/** Textures: how many times half as large. One step less takes 100 MB more on the graphics card, and nobody could tell the pictures apart. */
+export const HALVED = 2;
 /** Shaders the driver is given at once, at most. */
 export const AT_ONCE = LIGHTER ? 2 : 8;
 /** All detail distances times this. */
@@ -24,6 +24,16 @@ export const SHADOWS = LIGHTER ? 512 : 1024;
 
 /** Does a phone leave out the finest of these levels? triangles: how many each level has. */
 export const spared = ( triangles ) => triangles.length > 1 && triangles[ 0 ] > FINEST;
+
+/**
+ * Have the browser look for what the page no longer needs. Safari only gives graphics memory back when it clears away the page's own small objects that
+ * point to it, and does that by how much memory the page takes, in which it does not count the graphics card's. So take some, and leave it at once.
+ */
+export function sweep() {
+
+	for ( let i = 0; i < 6; i ++ ) new ArrayBuffer( 16e6 );
+
+}
 
 /**
  * Hand everything to the graphics card now and drop the page's own copy: several hundred megabytes, which a phone's browser would rather close the

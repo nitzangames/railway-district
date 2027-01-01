@@ -149,11 +149,11 @@ async function texture( name ) {
 	write( 'textures', `tex/${name}`, container( { meta, sizes: parts.map( ( p ) => p.length ) }, parts ), fs.statSync( `${GEN}/tex/${name}.bin` ).size );
 
 }
-/** The same for phones: half or a quarter of the size, averaged as light is, and what the normals lose by it becomes roughness (as in bc.js). */
+/** The same for phones: a quarter of the size, averaged as light is, and what the normals lose by it becomes roughness (as in bc.js). */
 const LIN = Float32Array.from( { length: 256 }, ( _, i ) => i / 255 <= .04045 ? i / 255 / 12.92 : ( ( i / 255 + .055 ) / 1.055 ) ** 2.4 ), BACK = Uint8Array.from( { length: 16385 }, ( _, i ) => { const c = i / 16384; return Math.round( 255 * ( c <= .0031308 ? c * 12.92 : 1.055 * c ** ( 1 / 2.4 ) - .055 ) ); } );
 async function smaller( name ) {
 
-	const meta = json( `tex/${name}.json` ), N = meta.size, halved = SMALL.has( name ) ? phone.HALVED_SMALL : phone.HALVED, k = 1 << halved, n = N / k, raw = fs.readFileSync( `${RAW}/${name}.raw` ), all = 1 / ( k * k );
+	const meta = json( `tex/${name}.json` ), N = meta.size, halved = phone.HALVED, k = 1 << halved, n = N / k, raw = fs.readFileSync( `${RAW}/${name}.raw` ), all = 1 / ( k * k );
 	const out = [ 3, 1, 1, 1, 1, 1 ].map( ( c ) => Buffer.alloc( n * n * c ) ), at = [ 0, 3, 4, 5, 6, 7 ].map( ( i ) => i * N * N );
 	for ( let y = 0, o = 0; y < n; y ++ ) for ( let x = 0; x < n; x ++, o ++ ) {
 

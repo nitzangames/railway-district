@@ -54,6 +54,9 @@ function atSceneScale( node, scale ) {
 
 }
 
+/** rtt(), without the distances three keeps for every image: nothing here is in front of anything. */
+const image = ( node, options ) => rtt( node, null, null, { depthBuffer: false, ...options } );
+
 export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale = .75, features = {}, caughtUp = async () => {} } ) {
 
 	const F = { ao: true, ssr: true, fog: true, aa: true, bloom: true, dof: false, blur: true, grade: true, upscale: true, sharpen: true, once: true, mirror: [ .5, .64 ], steps: 14, haze: null, view: null, ...features };
@@ -96,9 +99,9 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 	if ( plain ) {
 
 		// The one image takes the other's place and name. Only for an output of that name does three keep track of where everything was a frame ago.
-		const image = pre.renderTarget.texture;
-		image.name = 'velocity';
-		pre._textures.velocity = image;
+		const only = pre.renderTarget.texture;
+		only.name = 'velocity';
+		pre._textures.velocity = only;
 
 	}
 	pre.setMRT( mrt( plain ? { velocity: motionOut } : { output: vec4( packNormalToRGB( normalView ), roughness ), velocity: motionOut } ) );
@@ -281,7 +284,7 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 			return vec4( seen, 1 );
 
 		} )();
-		c = rtt( c );
+		c = image( c );
 		c.setResolutionScale?.( scale );
 
 	}
@@ -321,7 +324,7 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 			c = c.mul( a.a.oneMinus() ).add( a.rgb );
 
 		}
-		c = rtt( vec4( c, 1 ) );
+		c = image( vec4( c, 1 ) );
 
 	}
 	if ( F.dof ) c = dof( c, ( once ? pre : main ).getViewZNode(), U.focus, U.focusRange, U.bokeh );
@@ -334,7 +337,7 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 	}
 	if ( F.bloom ) {
 
-		const t = rtt( c );
+		const t = c.isRTTNode ? c : image( c );
 		c = mix( t, bloom( t, 1, .75, 0 ), U.bloom );
 
 	}
@@ -361,7 +364,7 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 			return vec4( y.clamp( 0, 1 ), 1 );
 
 		} )();
-		const g = F.sharpen ? sharpen( rtt( c ), U.sharp ) : c;
+		const g = F.sharpen ? sharpen( image( c ), U.sharp ) : c;
 		c = Fn( () => {
 
 			const y = g.rgb.toVar();

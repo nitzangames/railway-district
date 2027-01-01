@@ -147,19 +147,16 @@ export function createEncoder( device, texels = false ) {
 
 	const pipe = [ START, HALF, texels ? TEXELS : BLOCKS ].map( ( code ) => device.createComputePipeline( { layout: 'auto', compute: { module: device.createShaderModule( { code } ), entryPoint: 'main' } } ) );
 	const U = GPUTextureUsage, one = ( t, level ) => t.createView( { baseMipLevel: level, mipLevelCount: 1 } );
-	let queue = Promise.resolve();
+	let queue = Promise.resolve(), waiting = 0, kit = null;
 
-	async function encode( pictures, { size, mips, chunks } ) {
+	/**
+	 * All it takes for pictures of one size. It is used again for the next ones: Safari keeps a texture that has been thrown away for as long as there is a
+	 * bind group with it, which is until the page's rubbish is collected. A set for each came to almost a gigabyte.
+	 */
+	function createKit( count, { size, mips, chunks } ) {
 
 		const bin = [], keep = ( x ) => ( bin.push( x ), x );
-		const input = pictures.map( ( p ) => {
-
-			const t = keep( device.createTexture( { size: [ size, size ], format: 'rgba8unorm', usage: U.TEXTURE_BINDING | U.COPY_DST | U.RENDER_ATTACHMENT } ) );
-			device.queue.copyExternalImageToTexture( { source: p }, { texture: t }, [ size, size ] );
-			p.close();
-			return t;
-
-		} );
+		const input = Array.from( { length: count }, () => keep( device.createTexture( { size: [ size, size ], format: 'rgba8unorm', usage: U.TEXTURE_BINDING | U.COPY_DST | U.RENDER_ATTACHMENT } ) ) );
 		const maps = [ 0, 1, 2 ].map( () => keep( device.createTexture( { size: [ size, size ], mipLevelCount: mips, format: 'rgba16float', usage: U.TEXTURE_BINDING | U.STORAGE_BINDING } ) ) );
 		// What is written at a time: a block of 4 x 4 texels, 16 bytes for each of three textures, or one texel, 4 bytes for each of two.
 		const down = texels ? 0 : 2, unit = texels ? 4 : 16;
@@ -167,14 +164,7 @@ export function createEncoder( device, texels = false ) {
 		for ( let i = 0; i < mips; i ++ ) blocks += ( size >> i + down ) ** 2;
 		const bytes = blocks * unit * ( texels ? 2 : 3 );
 		const out = keep( device.createBuffer( { size: bytes, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC } ) ), back = keep( device.createBuffer( { size: bytes, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ } ) );
-		const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
-		const run = ( n, resources, w ) => {
-
-			pass.setPipeline( pipe[ n ] );
-			pass.setBindGroup( 0, device.createBindGroup( { layout: pipe[ n ].getBindGroupLayout( 0 ), entries: resources.map( ( resource, binding ) => ( { binding, resource } ) ) } ) );
-			pass.dispatchWorkgroups( Math.ceil( w / 8 ), Math.ceil( w / 8 ) );
-
-		};
+		const steps = [], run = ( n, resources, w ) => steps.push( { n, n8: Math.ceil( w / 8 ), group: device.createBindGroup( { layout: pipe[ n ].getBindGroupLayout( 0 ), entries: resources.map( ( resource, binding ) => ( { binding, resource } ) ) } ) } );
 		run( 0, [ ...input.map( ( t ) => t.createView() ), ...maps.map( ( t ) => one( t, 0 ) ) ], size );
 		for ( let i = 1; i < mips; i ++ ) run( 1, [ ...maps.map( ( t ) => one( t, i - 1 ) ), ...maps.map( ( t ) => one( t, i ) ) ], size >> i );
 		for ( let i = 0, at = 0; i < mips; at += ( size >> i + down ) ** 2, i ++ ) {
@@ -184,17 +174,28 @@ export function createEncoder( device, texels = false ) {
 			run( 2, [ ...maps.map( ( t ) => one( t, i ) ), { buffer: out }, { buffer: u } ], size >> i + down );
 
 		}
+		return { name: [ count, size, mips, chunks.c, chunks.n, chunks.r ].join(), input, steps, out, back, bytes, destroy() { for ( const x of bin ) x.destroy(); } };
+
+	}
+
+	async function encode( pictures, meta ) {
+
+		const { size, mips, chunks } = meta;
+		if ( kit?.name !== [ pictures.length, size, mips, chunks.c, chunks.n, chunks.r ].join() ) { kit?.destroy(); kit = createKit( pictures.length, meta ); }
+		const { input, steps, out, back, bytes } = kit;
+		pictures.forEach( ( p, i ) => { device.queue.copyExternalImageToTexture( { source: p }, { texture: input[ i ] }, [ size, size ] ); p.close(); } );
+		const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
+		for ( const { n, n8, group } of steps ) { pass.setPipeline( pipe[ n ] ); pass.setBindGroup( 0, group ); pass.dispatchWorkgroups( n8, n8 ); }
 		pass.end();
 		enc.copyBufferToBuffer( out, 0, back, 0, bytes );
 		device.queue.submit( [ enc.finish() ] );
 		await back.mapAsync( GPUMapMode.READ );
 		const result = back.getMappedRange().slice( 0 );
 		back.unmap();
-		for ( const x of bin ) x.destroy();
 		return result;
 
 	}
 	// One set at a time: each needs some 250 MB of the card while it is being made.
-	return ( pictures, meta ) => ( queue = queue.then( () => encode( pictures, meta ) ) );
+	return ( pictures, meta ) => { waiting ++; return queue = queue.then( () => encode( pictures, meta ) ).finally( () => { if ( -- waiting === 0 ) { kit?.destroy(); kit = null; } } ); };
 
 }

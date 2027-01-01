@@ -38,9 +38,33 @@ function shadowGeometry( lods, materials ) {
 
 	}
 	const g = new THREE.BufferGeometry();
-	g.setAttribute( 'position', new THREE.BufferAttribute( pos, 3 ) );
+	g.setAttribute( 'position', new THREE.BufferAttribute( welded( pos, idx ), 3 ) );
 	g.setIndex( new THREE.BufferAttribute( idx, 1 ) );
 	return g;
+
+}
+
+/** Corners at the very same place become one. Models have several there, for textures and shading, which shadows know nothing of. Returns the places left; idx is changed. */
+function welded( pos, idx ) {
+
+	const n = pos.length / 3, bits = new Uint32Array( pos.buffer, pos.byteOffset, pos.length ), size = 2 ** Math.ceil( Math.log2( n * 2 + 2 ) ), table = new Int32Array( size ).fill( - 1 ), to = new Uint32Array( n );
+	let left = 0;
+	for ( let v = 0; v < n; v ++ ) {
+
+		const x = pos[ v * 3 ] + 0, y = pos[ v * 3 + 1 ] + 0, z = pos[ v * 3 + 2 ] + 0;
+		let h = ( Math.imul( bits[ v * 3 ], 73856093 ) ^ Math.imul( bits[ v * 3 + 1 ], 19349663 ) ^ Math.imul( bits[ v * 3 + 2 ], 83492791 ) ) >>> 0;
+		h = ( h ^ h >>> 15 ) & size - 1;
+		for ( ; ; h = h + 1 & size - 1 ) {
+
+			const o = table[ h ];
+			if ( o < 0 ) { table[ h ] = left; to[ v ] = left; pos[ left * 3 ] = x; pos[ left * 3 + 1 ] = y; pos[ left * 3 + 2 ] = z; left ++; break; }
+			if ( pos[ o * 3 ] === x && pos[ o * 3 + 1 ] === y && pos[ o * 3 + 2 ] === z ) { to[ v ] = o; break; }
+
+		}
+
+	}
+	for ( let i = 0; i < idx.length; i ++ ) idx[ i ] = to[ idx[ i ] ];
+	return pos.slice( 0, left * 3 );
 
 }
 
@@ -49,7 +73,7 @@ function mergedShadow( list ) {
 
 	let nv = 0, ni = 0;
 	for ( const { geometry: g, matrices } of list ) nv += g.attributes.position.count * matrices.length, ni += g.index.count * matrices.length;
-	const pos = new Float32Array( nv * 3 ), idx = new Uint32Array( ni );
+	const pos = new Float32Array( nv * 3 ), idx = nv > 65535 ? new Uint32Array( ni ) : new Uint16Array( ni );
 	let v = 0, i = 0;
 	for ( const { geometry: g, matrices } of list ) for ( const m of matrices ) {
 
@@ -126,7 +150,10 @@ function drawable( geometry, seeds ) {
 
 }
 
-/** Pieces, each at its place, one after another in one geometry. pieces: { geometry, matrix, seed }; code: see `addBlock`. */
+/**
+ * Pieces, each at its place, one after another in one geometry. pieces: { geometry, matrix, seed }; code: see `addBlock`. Phones have little memory for
+ * it: there directions take a third, and seeds and distances to edges half as much. All this is only seen from afar.
+ */
 function mergedPieces( pieces, code ) {
 
 	let nv = 0, ni = 0;
@@ -136,12 +163,19 @@ function mergedPieces( pieces, code ) {
 
 		const like = first[ name ], turned = name === 'position' || name === 'normal', n = turned ? 3 : like.itemSize;
 		const plain = ! turned && ! like.isInterleavedBufferAttribute && pieces.every( ( { geometry: g } ) => g.attributes[ name ]?.array.constructor === like.array.constructor && g.attributes[ name ].normalized === like.normalized );
-		const a = plain ? new like.array.constructor( nv * n ) : new Float32Array( nv * n );
+		const coarse = PHONE && ( name === 'normal' || name === '_edge' && plain && like.array instanceof Uint16Array ), a = coarse ? name === 'normal' ? new Int8Array( nv * 4 ) : new Uint8Array( nv * 4 ) : plain ? new like.array.constructor( nv * n ) : new Float32Array( nv * n );
 		let v = 0;
 		for ( const { geometry: g, matrix: { elements: e } } of pieces ) {
 
 			const q = g.attributes[ name ], count = g.attributes.position.count;
-			if ( plain ) a.set( q.array, v * n );
+			if ( coarse && name === '_edge' ) { const s = q.array; for ( let i = 0, o = v * 4; i < count * 4; i ++ ) a[ o + i ] = Math.ceil( s[ i ] / 257 ); }
+			else if ( plain ) a.set( q.array, v * n );
+			else if ( coarse ) for ( let i = 0; i < count; i ++ ) {
+
+				const x = q.getX( i ), y = q.getY( i ), z = q.getZ( i ), o = ( v + i ) * 4, nx = e[ 0 ] * x + e[ 4 ] * y + e[ 8 ] * z, ny = e[ 1 ] * x + e[ 5 ] * y + e[ 9 ] * z, nz = e[ 2 ] * x + e[ 6 ] * y + e[ 10 ] * z, l = 127 / ( Math.hypot( nx, ny, nz ) || 1 );
+				a[ o ] = Math.round( nx * l ); a[ o + 1 ] = Math.round( ny * l ); a[ o + 2 ] = Math.round( nz * l );
+
+			}
 			else if ( ! turned ) { if ( q ) for ( let i = 0; i < count; i ++ ) for ( let k = 0; k < n; k ++ ) a[ ( v + i ) * n + k ] = q.getComponent( i, k ); }
 			else for ( let i = 0; i < count; i ++ ) {
 
@@ -154,16 +188,18 @@ function mergedPieces( pieces, code ) {
 			v += count;
 
 		}
-		out.setAttribute( name, new THREE.BufferAttribute( a, n, plain && like.normalized ) );
+		out.setAttribute( name, new THREE.BufferAttribute( a, coarse ? 4 : n, coarse || plain && like.normalized ) );
 
 	}
-	const seeds = new Float32Array( nv * 2 );
+	// (A short number holds a seed exactly if it is one of the 1024 that materials tell apart.)
+	const short = PHONE && typeof Float16Array !== 'undefined', seeds = new ( short ? Float16Array : Float32Array )( nv * 2 );
 	let v = 0, i = 0;
 	for ( const { geometry: g, seed } of pieces ) {
 
 		const a = g.index.array, count = g.attributes.position.count;
 		for ( let k = 0; k < a.length; k ++ ) idx[ i ++ ] = a[ k ] + v;
-		for ( const end = v + count; v < end; v ++ ) { seeds[ v * 2 ] = seed; seeds[ v * 2 + 1 ] = code; }
+		const s = short ? Math.floor( seed * 1024 + .5 ) / 1024 : seed;
+		for ( const end = v + count; v < end; v ++ ) { seeds[ v * 2 ] = s; seeds[ v * 2 + 1 ] = code; }
 
 	}
 	out.setAttribute( 'iSeed', new THREE.BufferAttribute( seeds, 2 ) );
