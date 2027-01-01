@@ -7,8 +7,12 @@ export const PHONE = asked !== null ? asked !== '0' : typeof matchMedia === 'fun
 
 /** The start has failed before: try once more with less of everything, see loading.js. */
 export const LIGHTER = PHONE && new URLSearchParams( location.search ).get( 'lighter' ) === '1';
-/** What the picture consists of, at most and at first: pixels. It is made smaller if that is still too much, see game/fit.js. */
-export const PIXELS = LIGHTER ? 450000 : 900000;
+/**
+ * What the picture consists of at first: pixels (?pixels= sets it). If the phone keeps up with that, it gets SHARPER times as many; if not, fewer. See
+ * game/fit.js. Every million pixels takes about 55 MB on the graphics card.
+ */
+const wanted = + new URLSearchParams( globalThis.location?.search ?? '' ).get( 'pixels' );
+export const PIXELS = wanted || 900000, SHARPER = wanted || LIGHTER ? 1 : 2;
 /** Share of that, across and down, at which the scene itself is drawn. */
 export const SCALE = .7;
 /** A model with more triangles than this goes without its finest level, if it has others. */

@@ -106,12 +106,13 @@ the vaulting hand. `node tools/film.mjs --speed=5.6 --do="1:jump()" --from=1 --t
 The same page runs on phones and tablets, best held upright: tap to start, swipe left or right to change track, up to jump, down to slide.
 It needs WebGPU: Chrome on a recent Android phone, or Safari on iOS 26. `src/phone.js` decides what a phone is and holds every number that differs:
 textures of a quarter of the size, models with fewer triangles and without their finest level, smaller shadow maps, no ambient occlusion pass, mirroring or
-motion blur, and a picture of at most 900,000 pixels that gets smaller if the phone is still too slow. Everything on the graphics card is dropped from the page.
+motion blur, and a picture of 900,000 pixels at first. If the phone keeps up with that, it tries twice as many, then 1.3 million, and keeps what costs no time; if not, the picture
+gets smaller (`src/game/fit.js`; `?pixels=` sets the number). If the graphics fail with the sharper picture, it is not tried again for a week. Everything on the graphics card is dropped from the page.
 Phones also start in small steps. In Safari all graphics work happens in another process, which is cut off if it falls 15 seconds behind or runs out of memory.
 So materials of one kind share a shader (about 200 instead of 533), the driver gets eight at a time, and the page waits for the graphics card after every step
 (`src/render/inTurn.js`, `caughtUp` in `src/engine.js`). Small buffers are slots of a few large ones (`src/render/pool.js`), and only what the first picture shows
 is got ready before the start; `src/world/nursery.js` does what is near on the title screen. If the start fails all the same, the page loads again by itself with
-`?lighter=1`: smaller textures, shadows and picture. If that fails too, it says how far it got.
+`?lighter=1`: smaller textures and shadows, and no sharper picture. If that fails too, it says how far it got.
 In play, no more than two pictures are on their way to the graphics card (`src/render/pulse.js`). Most versions of Safari do not hold a page back that asks for more than
 the phone can draw; the queue grows, and work that has waited for three seconds counts as hung and ends the graphics while the game goes on. The same file checks every few
 seconds that pictures still arrive. If not, the game stops and says why, and a tap loads it again with less detail.
@@ -119,7 +120,7 @@ Phones do not use render bundles. Safari makes several objects in its graphics p
 a new one again; this game would make about seven in every frame. `src/render/tape.js` keeps the recordings in the page and plays them back as ordinary draws, which takes about 2.5 ms
 per picture on a computer. `?tape=0` brings the bundles back.
 iOS ends Safari's graphics process when it takes too much memory, and the page only hears that the graphics were "destroyed". So phones keep about 380 MB on the graphics card
-instead of 580: textures of 512 pixels, far copies of models in shorter numbers, shadow shapes without doubled corners (`src/world/world.js`), a smaller sky for reflections, and
+(430 with the sharper picture) instead of 580: textures of 512 pixels, far copies of models in shorter numbers, shadow shapes without doubled corners (`src/world/world.js`), a smaller sky for reflections, and
 no depth for images that need none. Draws that differ only in where their numbers are share their bind groups (`src/render/groups.js`), and everything a picture needs goes to the
 graphics card in one batch (`src/render/batch.js`) instead of about seventeen. `?share=0` and `?batch=0` switch these two off.
 `?phone=1` shows that version on a computer, `?phone=0` the full one on a phone. Browsers offer WebGPU only over HTTPS or on `localhost`, so a phone

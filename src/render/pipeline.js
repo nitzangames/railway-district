@@ -4,7 +4,7 @@ import {
 	pass, mrt, output, normalView, roughness, velocity, velocityViewZ, vec2, vec3, vec4, float, uniform, uv, screenUV, sample,
 	builtinAOContext, builtinIndirectSpecularContext, packNormalToRGB, unpackRGBToNormal, Fn, Loop, texture3D, getViewPosition,
 	interleavedGradientNoise, screenCoordinate, mix, smoothstep, exp, max, min, agxToneMapping, luminance, int, rtt, dot, fract, sin,
-	texture, step, pow, equirectUV, outputStruct, metalness, acesFilmicToneMapping, frameId, cameraWorldMatrix, isBackgroundDepth, context
+	texture, step, pow, equirectUV, outputStruct, metalness, acesFilmicToneMapping, frameId, cameraWorldMatrix, isBackgroundDepth, context, ivec2
 } from 'three/tsl';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { ssr } from 'three/addons/tsl/display/SSRNode.js';
@@ -20,6 +20,7 @@ import { sharpen } from 'three/addons/tsl/display/SharpenNode.js';
 import { upscale, untone } from './upscale.js';
 import { createShift } from './shift.js';
 import { insideUV } from './gi.js';
+import { PHONE } from '../phone.js';
 
 /**
  * Runs an effect at the resolution of the scene passes. Some of three's effects size themselves to the screen but read depth and
@@ -51,6 +52,18 @@ function atSceneScale( node, scale ) {
 
 	};
 	return node;
+
+}
+
+/** What three's SharpenNode does (RCAS of AMD's FidelityFX), as part of the last step instead of a step and an image of its own. t: an image of the same size as the picture. */
+function sharpened( t, amount ) {
+
+	const at = ivec2( screenCoordinate.xy.floor() ), read = ( x, y ) => t.load( at.add( ivec2( x, y ) ) ).rgb.toVar();
+	const e = read( 0, 0 ), b = read( 0, - 1 ), d = read( - 1, 0 ), f = read( 1, 0 ), h = read( 0, 1 );
+	const low = b.min( d ).min( f.min( h ) ).toVar(), high = b.max( d ).max( f.max( h ) ).toVar();
+	const least = low.min( e ).div( high.mul( 4 ) ), most = high.max( e ).oneMinus().div( low.mul( 4 ).sub( 4 ) ), lobes = least.negate().max( most ).toVar();
+	const lobe = lobes.r.max( lobes.g.max( lobes.b ) ).min( 0 ).max( - 3 / 16 ).mul( amount.negate().exp2() ).toVar();
+	return b.add( d ).add( f ).add( h ).mul( lobe ).add( e ).div( lobe.mul( 4 ).add( 1 ) );
 
 }
 
@@ -364,10 +377,10 @@ export function createPipeline( renderer, scene, camera, { gi, sun, sky, scale =
 			return vec4( y.clamp( 0, 1 ), 1 );
 
 		} )();
-		const g = F.sharpen ? sharpen( image( c ), U.sharp ) : c;
+		const own = PHONE && F.sharpen ? image( c ) : null, g = F.sharpen && ! own ? sharpen( image( c ), U.sharp ) : c;
 		c = Fn( () => {
 
-			const y = g.rgb.toVar();
+			const y = ( own ? sharpened( own, U.sharp ) : g.rgb ).toVar();
 			const n = fract( sin( dot( screenCoordinate.xy.add( U.time.mul( 61.7 ) ), vec2( 12.9898, 78.233 ) ) ).mul( 43758.5453 ) ).sub( .5 );
 			y.addAssign( n.mul( U.grain ).mul( y.sqrt() ) );
 			return vec4( y.clamp( 0, 1 ), 1 );
